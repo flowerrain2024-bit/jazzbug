@@ -1,0 +1,12 @@
+Jazzbug instrument samples (a small selection, renamed; audio unchanged)
+
+piano/  Splendid Grand Piano, by AKAI. Public domain.
+        SFZ conversion by kinwie; m4a copies from https://github.com/smpldsnds/sfzinstruments-splendid-grand-piano
+
+bass/   Double bass pizzicato (1958 Otto Rubner bass), by D. Smolken, 2013. CC0 1.0.
+        m4a copies from https://github.com/smpldsnds/sfzinstruments-dsmolken-double-bass
+
+drums/  Hydrogen GM kit samples. GNU General Public License v2.0 or later.
+        m4a copies from https://github.com/smpldsnds/hydrogen-drum-samples
+        (a version of https://github.com/cleary/samples-hydrogen-drums).
+        Licence text: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html

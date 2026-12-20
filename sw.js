@@ -1,11 +1,12 @@
 // Jazzbug service worker: app files cached at install, fonts cached on first use.
 // Bump VERSION whenever any app file changes so iPads pick up the new build.
-const VERSION = 'jazzbug-0.2.0';
+const VERSION = 'jazzbug-0.3.0';
 const APP = [
   './', 'index.html', 'css/app.css', 'js/store.js', 'js/check.js', 'js/data.js', 'js/player.js', 'js/input.js', 'js/licks.js', 'js/tunes.js', 'js/app.js', 'data/licks.json', 'data/tunes.json',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-512.png'
 ];
 const FONT_CACHE = 'jazzbug-fonts';
+const SAMPLE_CACHE = 'jazzbug-samples-1'; // instrument samples: cache-first, kept across app versions
 
 self.addEventListener('install', (e) => {
   // cache: 'reload' skips the browser's HTTP cache, so a new version never stores old files.
@@ -14,7 +15,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(
-    keys.filter((k) => k !== VERSION && k !== FONT_CACHE).map((k) => caches.delete(k))
+    keys.filter((k) => k !== VERSION && k !== FONT_CACHE && k !== SAMPLE_CACHE).map((k) => caches.delete(k))
   )).then(() => self.clients.claim()));
 });
 
@@ -30,6 +31,10 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.origin !== location.origin) return;
+  if (url.pathname.indexOf('/samples/') >= 0 && !/index\.json$/.test(url.pathname)) {
+    e.respondWith(caches.open(SAMPLE_CACHE).then((c) => c.match(e.request).then((hit) => hit || fetch(e.request).then((res) => { if (res.ok) c.put(e.request, res.clone()); return res; }))));
+    return;
+  }
   // App files: network first (always the newest build when online), cache when offline or slow (3 s).
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);

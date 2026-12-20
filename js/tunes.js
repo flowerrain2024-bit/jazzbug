@@ -215,7 +215,7 @@
         <footer class="transport-row">
           <div role="group" aria-label="Transport" class="row" style="gap: 6px">
             <button class="t-key" id="tPlay" aria-label="Play with the trio"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg></button>
-            <button class="t-key" id="tStop" aria-label="Stop"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h12v12H6z"/></svg></button>
+            <button class="t-key" id="tStop" aria-label="End: the band plays a final chord" title="End with a final chord"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h12v12H6z"/></svg></button>
             <button class="t-key small-txt" id="tCount" aria-label="Count-in">1-2-3-4</button>
           </div>
           <div class="chorus"><span class="label">Chorus</span><b id="chorusN">1</b></div>
@@ -230,6 +230,7 @@
         </footer>
       </div>`;
     $('#irealBtn').href = irealUrl(t, orig);
+    JBPlayer.load();
     wireTune();
     drawAll();
   }
@@ -361,8 +362,11 @@
   function play() {
     const t = st.t, bpb = t.beatsPerBar, chords = [];
     t.bars.forEach((bar, i) => { let b = i * bpb; bar.forEach(([sym, beats]) => { chords.push([ascii(sym), b, beats]); b += beats; }); });
-    st.chorus = 1; st.bar = -1;
-    JBPlayer.play({ notes: [], chords }, { tempo: st.tempo, loop: true, countIn: st.countIn, feel: EVEN.has(t.style) ? 'EVEN' : 'SWING', bpb, startB: 0, endB: t.bars.length * bpb });
+    st.chorus = 1; st.bar = -1; st.intro = false;
+    JBPlayer.play({ notes: [], chords }, {
+      tempo: st.tempo, loop: true, countIn: st.countIn, feel: EVEN.has(t.style) ? 'EVEN' : 'SWING', style: t.style, bpb, startB: 0, endB: t.bars.length * bpb,
+      head: true, marks: t.sections.map((s) => s.bar), intro: st.countIn, ending: NAT[st.keyPc] + (st.orig.minor ? 'm6' : '6')
+    });
     syncTransport();
   }
   function syncTransport() {
@@ -381,11 +385,14 @@
 
   function wireTune() {
     const root = $('#tune');
-    JBPlayer.onBeat = (b) => {
+    JBPlayer.onBeat = (b, countdown, intro) => {
       if (!st || !$('#chart')) return;
+      // the intro plays the last bars before chorus 1: show "Intro" and do not count it as a chorus
+      if (intro && !st.intro) { st.intro = true; $('#chorusN').textContent = 'Intro'; }
+      if (!intro && st.intro && b != null) { st.intro = false; st.bar = -1; $('#chorusN').textContent = st.chorus; }
       const bar = b == null ? -1 : Math.floor(b / st.t.beatsPerBar + 1e-6);
       if (bar === st.bar) return;
-      if (bar >= 0 && st.bar >= 0 && bar < st.bar) { st.chorus++; $('#chorusN').textContent = st.chorus; }
+      if (!intro && bar >= 0 && st.bar >= 0 && bar < st.bar) { st.chorus++; $('#chorusN').textContent = st.chorus; }
       const old = document.querySelector('.tb.now'); if (old) old.classList.remove('now');
       st.bar = bar;
       const el = document.querySelector(`.tb[data-i="${bar}"]`);
@@ -409,7 +416,7 @@
       if (t.dataset.track) { JBPlayer.setTrack(t.dataset.track, !JBPlayer.tracks[t.dataset.track]); syncTransport(); return; }
       if (t.id === 'numBtn') { st.numerals = !st.numerals; save(); drawAll(); return; }
       if (t.id === 'tPlay') { if (JBPlayer.playing) JBPlayer.stop(); else play(); syncTransport(); return; }
-      if (t.id === 'tStop') { JBPlayer.stop(); syncTransport(); return; }
+      if (t.id === 'tStop') { JBPlayer.end(); syncTransport(); return; }
       if (t.id === 'tCount') { st.countIn = !st.countIn; syncTransport(); }
     });
     root.addEventListener('input', (e) => {

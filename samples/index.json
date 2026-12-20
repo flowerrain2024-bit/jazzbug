@@ -1,0 +1,342 @@
+{
+ "piano": {
+  "soft": [
+   [
+    47,
+    "soft-47.m4a"
+   ],
+   [
+    50,
+    "soft-50.m4a"
+   ],
+   [
+    52,
+    "soft-52.m4a"
+   ],
+   [
+    55,
+    "soft-55.m4a"
+   ],
+   [
+    58,
+    "soft-58.m4a"
+   ],
+   [
+    62,
+    "soft-62.m4a"
+   ],
+   [
+    64,
+    "soft-64.m4a"
+   ],
+   [
+    67,
+    "soft-67.m4a"
+   ],
+   [
+    71,
+    "soft-71.m4a"
+   ],
+   [
+    74,
+    "soft-74.m4a"
+   ],
+   [
+    76,
+    "soft-76.m4a"
+   ],
+   [
+    79,
+    "soft-79.m4a"
+   ],
+   [
+    82,
+    "soft-82.m4a"
+   ],
+   [
+    85,
+    "soft-85.m4a"
+   ]
+  ],
+  "mid": [
+   [
+    47,
+    "mid-47.m4a"
+   ],
+   [
+    50,
+    "mid-50.m4a"
+   ],
+   [
+    52,
+    "mid-52.m4a"
+   ],
+   [
+    55,
+    "mid-55.m4a"
+   ],
+   [
+    58,
+    "mid-58.m4a"
+   ],
+   [
+    62,
+    "mid-62.m4a"
+   ],
+   [
+    64,
+    "mid-64.m4a"
+   ],
+   [
+    67,
+    "mid-67.m4a"
+   ],
+   [
+    71,
+    "mid-71.m4a"
+   ],
+   [
+    74,
+    "mid-74.m4a"
+   ],
+   [
+    76,
+    "mid-76.m4a"
+   ],
+   [
+    79,
+    "mid-79.m4a"
+   ],
+   [
+    82,
+    "mid-82.m4a"
+   ],
+   [
+    85,
+    "mid-85.m4a"
+   ]
+  ]
+ },
+ "bass": {
+  "f": {
+   "45": [
+    "fa-45.m4a",
+    "fb-45.m4a"
+   ],
+   "57": [
+    "fa-57.m4a",
+    "fb-57.m4a"
+   ],
+   "34": [
+    "fa-34.m4a",
+    "fb-34.m4a"
+   ],
+   "24": [
+    "fa-24.m4a",
+    "fb-24.m4a"
+   ],
+   "48": [
+    "fa-48.m4a",
+    "fb-48.m4a"
+   ],
+   "38": [
+    "fa-38.m4a",
+    "fb-38.m4a"
+   ],
+   "52": [
+    "fa-52.m4a",
+    "fb-52.m4a"
+   ],
+   "27": [
+    "fa-27.m4a",
+    "fb-27.m4a"
+   ],
+   "41": [
+    "fa-41.m4a",
+    "fb-41.m4a"
+   ],
+   "31": [
+    "fa-31.m4a",
+    "fb-31.m4a"
+   ],
+   "55": [
+    "fa-55.m4a",
+    "fb-55.m4a"
+   ]
+  },
+  "m": {
+   "45": [
+    "ma-45.m4a",
+    "mb-45.m4a"
+   ],
+   "57": [
+    "ma-57.m4a",
+    "mb-57.m4a"
+   ],
+   "34": [
+    "ma-34.m4a",
+    "mb-34.m4a"
+   ],
+   "24": [
+    "ma-24.m4a",
+    "mb-24.m4a"
+   ],
+   "48": [
+    "ma-48.m4a",
+    "mb-48.m4a"
+   ],
+   "38": [
+    "ma-38.m4a",
+    "mb-38.m4a"
+   ],
+   "52": [
+    "ma-52.m4a",
+    "mb-52.m4a"
+   ],
+   "27": [
+    "ma-27.m4a",
+    "mb-27.m4a"
+   ],
+   "41": [
+    "ma-41.m4a",
+    "mb-41.m4a"
+   ],
+   "31": [
+    "ma-31.m4a",
+    "mb-31.m4a"
+   ],
+   "55": [
+    "ma-55.m4a",
+    "mb-55.m4a"
+   ]
+  }
+ },
+ "drums": {
+  "bell": [
+   "bell-soft.m4a",
+   "bell-med.m4a"
+  ],
+  "crash": [
+   "crash-med.m4a"
+  ],
+  "hatClosed": [
+   "hatClosed-soft.m4a",
+   "hatClosed-med.m4a"
+  ],
+  "hatPedal": [
+   "hatPedal-soft.m4a",
+   "hatPedal-med.m4a"
+  ],
+  "kick": [
+   "kick-softest.m4a",
+   "kick-soft.m4a",
+   "kick-med.m4a"
+  ],
+  "ride": [
+   "ride-softest.m4a",
+   "ride-soft.m4a",
+   "ride-med.m4a",
+   "ride-hard.m4a"
+  ],
+  "stick": [
+   "stick-med.m4a"
+  ],
+  "snare": [
+   "snare-softest.m4a",
+   "snare-soft.m4a",
+   "snare-med.m4a"
+  ]
+ },
+ "files": [
+  "bass/fa-24.m4a",
+  "bass/fa-27.m4a",
+  "bass/fa-31.m4a",
+  "bass/fa-34.m4a",
+  "bass/fa-38.m4a",
+  "bass/fa-41.m4a",
+  "bass/fa-45.m4a",
+  "bass/fa-48.m4a",
+  "bass/fa-52.m4a",
+  "bass/fa-55.m4a",
+  "bass/fa-57.m4a",
+  "bass/fb-24.m4a",
+  "bass/fb-27.m4a",
+  "bass/fb-31.m4a",
+  "bass/fb-34.m4a",
+  "bass/fb-38.m4a",
+  "bass/fb-41.m4a",
+  "bass/fb-45.m4a",
+  "bass/fb-48.m4a",
+  "bass/fb-52.m4a",
+  "bass/fb-55.m4a",
+  "bass/fb-57.m4a",
+  "bass/ma-24.m4a",
+  "bass/ma-27.m4a",
+  "bass/ma-31.m4a",
+  "bass/ma-34.m4a",
+  "bass/ma-38.m4a",
+  "bass/ma-41.m4a",
+  "bass/ma-45.m4a",
+  "bass/ma-48.m4a",
+  "bass/ma-52.m4a",
+  "bass/ma-55.m4a",
+  "bass/ma-57.m4a",
+  "bass/mb-24.m4a",
+  "bass/mb-27.m4a",
+  "bass/mb-31.m4a",
+  "bass/mb-34.m4a",
+  "bass/mb-38.m4a",
+  "bass/mb-41.m4a",
+  "bass/mb-45.m4a",
+  "bass/mb-48.m4a",
+  "bass/mb-52.m4a",
+  "bass/mb-55.m4a",
+  "bass/mb-57.m4a",
+  "drums/bell-med.m4a",
+  "drums/bell-soft.m4a",
+  "drums/crash-med.m4a",
+  "drums/hatClosed-med.m4a",
+  "drums/hatClosed-soft.m4a",
+  "drums/hatPedal-med.m4a",
+  "drums/hatPedal-soft.m4a",
+  "drums/kick-med.m4a",
+  "drums/kick-soft.m4a",
+  "drums/kick-softest.m4a",
+  "drums/ride-hard.m4a",
+  "drums/ride-med.m4a",
+  "drums/ride-soft.m4a",
+  "drums/ride-softest.m4a",
+  "drums/snare-med.m4a",
+  "drums/snare-soft.m4a",
+  "drums/snare-softest.m4a",
+  "drums/stick-med.m4a",
+  "piano/mid-47.m4a",
+  "piano/mid-50.m4a",
+  "piano/mid-52.m4a",
+  "piano/mid-55.m4a",
+  "piano/mid-58.m4a",
+  "piano/mid-62.m4a",
+  "piano/mid-64.m4a",
+  "piano/mid-67.m4a",
+  "piano/mid-71.m4a",
+  "piano/mid-74.m4a",
+  "piano/mid-76.m4a",
+  "piano/mid-79.m4a",
+  "piano/mid-82.m4a",
+  "piano/mid-85.m4a",
+  "piano/soft-47.m4a",
+  "piano/soft-50.m4a",
+  "piano/soft-52.m4a",
+  "piano/soft-55.m4a",
+  "piano/soft-58.m4a",
+  "piano/soft-62.m4a",
+  "piano/soft-64.m4a",
+  "piano/soft-67.m4a",
+  "piano/soft-71.m4a",
+  "piano/soft-74.m4a",
+  "piano/soft-76.m4a",
+  "piano/soft-79.m4a",
+  "piano/soft-82.m4a",
+  "piano/soft-85.m4a"
+ ]
+}
