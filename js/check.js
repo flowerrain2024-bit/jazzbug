@@ -2,6 +2,7 @@
 // Each test writes a one-line result into `results`; "Copy report" collects them for Claude.
 (function () {
   'use strict';
+  const BUILD = '0.0.4'; // keep in step with sw.js VERSION
   const results = {};
   let ctx = null;            // shared AudioContext (created on first tap — iOS rule)
   let stopFns = [];          // cleanup when leaving the page
@@ -35,14 +36,14 @@
   function render() {
     return `
     <div class="check-head">
-      <div><div class="kicker">Phase 0 · foundation</div><h1>Device check</h1></div>
+      <div><div class="kicker">Phase 0 · foundation · build ${BUILD}</div><h1>Device check</h1></div>
       <p class="pencil" style="max-width: 460px; margin: 0">Run each test with headphones on and the iRig 2 plugged in. When you're done, tap Save report to Files and put it in iCloud Drive › Jazzbug.</p>
     </div>
     <div class="grid">
       ${card('device', 1, 'This device', 'Screen, storage space and whether Jazzbug is installed on the Home Screen.', '<div class="row"><button class="key-btn" id="b-device">Read device</button><button class="key-btn" id="b-persist">Keep my data</button></div>')}
       ${card('draw', 2, 'Drawing speed', 'Animates a 36-bar chart and a tab with a moving playhead for 6 seconds. Smooth = 55+ frames a second.', '<canvas id="cv-draw" width="1100" height="220" style="height: 160px"></canvas><div class="row"><button class="key-btn" id="b-draw">Run</button></div>')}
       ${card('sound', 3, 'Trio sound engine', 'Loads sample-sized audio into memory step by step (the real piano, bass and drums need 200–300 MB), then plays a swing trio loop to check the timing stays steady.', '<div class="row"><button class="key-btn" id="b-mem">Load +100 MB</button><button class="key-btn" id="b-trio">Play trio</button><button class="key-btn" id="b-trio-stop">Stop</button></div>')}
-      ${card('input', 4, 'Guitar input (iRig 2)', 'Turn the iRig 2 volume up a little and play. You should see the wave move and your note appear. Safari will ask to use the microphone: tap Allow.', '<canvas id="cv-wave" width="1100" height="120" style="height: 90px"></canvas><div class="row"><span class="bignote" id="note">–</span><div style="flex: 1; min-width: 160px"><div class="meter"><i id="lvl"></i></div><div class="label" id="lvlTxt" style="margin-top: 6px">no signal</div></div></div><div class="row"><button class="key-btn" id="b-in">Listen</button><button class="key-btn" id="b-in-stop">Stop</button></div>')}
+      ${card('input', 4, 'Guitar input (iRig 2)', 'Turn the iRig 2 volume up a little and play. You should see the wave move and your note appear. Safari will ask to use the microphone: tap Allow.', '<canvas id="cv-wave" width="1100" height="120" style="height: 90px"></canvas><div class="row"><span class="bignote" id="note">–</span><div style="flex: 1; min-width: 160px"><div class="meter"><i id="lvl"></i></div><div class="label" id="lvlTxt" style="margin-top: 6px">no signal</div></div></div><div class="row"><button class="key-btn" id="b-in">Listen</button><button class="key-btn" id="b-in-stop">Stop</button><label class="label">Input <select id="sel-in" class="key-btn"><option value="">Auto (prefer iRig)</option></select></label></div>')}
       ${card('rec', 5, 'Record a take', 'Records your guitar for up to 30 seconds, plays it back, and saves it to Files (choose iCloud Drive › Jazzbug › 录音).', '<div class="row"><button class="key-btn red" id="b-rec">● Record</button><button class="key-btn" id="b-rec-stop">■ Stop</button><button class="key-btn" id="b-rec-save" disabled>Save to Files</button></div><audio id="take" controls hidden></audio>')}
       ${card('data', 6, 'Backup & private bundle', 'Saves a test practice mark, backs it up to Files, restores it, and imports a big file the way the private bundle (Real Book pages, melodies) will come from iCloud Drive.', '<div class="row"><button class="key-btn" id="b-mark">Save test mark</button><button class="key-btn" id="b-backup">Back up</button><label class="key-btn" for="f-restore">Restore…</label><label class="key-btn" for="f-bundle">Import bundle…</label></div><input type="file" id="f-restore" accept=".json,application/json"><input type="file" id="f-bundle">')}
     </div>
@@ -195,18 +196,50 @@
 
   // ---------- 4. guitar input ----------
   let input = null;
+  // Chosen input device ('' = auto: prefer anything that is not the iPad's own microphone, e.g. the iRig 2 / headset input).
+  let inputId = '';
+  const BUILTIN = /^(ipad|iphone)\b|built-?in|内建|内置|default/i;
+  const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  const audioC = (base, id) => { const a = Object.assign({}, base); if (id) a.deviceId = { exact: id }; return { audio: Object.keys(a).length ? a : true }; };
+  async function audioInputs() {
+    try { return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput'); } catch (e) { return []; }
+  }
+  // Opens the input; in auto mode, switches away from the built-in mic when another input is listed.
+  async function openInput(base) {
+    let stream = await navigator.mediaDevices.getUserMedia(audioC(base, inputId));
+    const list = await audioInputs(); // labels are only filled in after permission
+    let picked = inputId;
+    if (!inputId) {
+      const cur = stream.getAudioTracks()[0];
+      const curId = cur.getSettings ? cur.getSettings().deviceId : '';
+      const ext = list.find((d) => d.label && !BUILTIN.test(d.label));
+      if (ext && ext.deviceId !== curId && BUILTIN.test(cur.label || '')) {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = await navigator.mediaDevices.getUserMedia(audioC(base, ext.deviceId));
+        picked = ext.deviceId;
+      }
+    }
+    fillPicker(list);
+    return { stream, list, auto: !inputId, picked };
+  }
+  function fillPicker(list) {
+    const sel = $('#sel-in'); if (!sel) return;
+    sel.innerHTML = '<option value="">Auto (prefer iRig)</option>' + list.map((d, i) => '<option value="' + d.deviceId + '">' + (d.label || 'Input ' + (i + 1)).replace(/</g, '&lt;') + '</option>').join('');
+    sel.value = inputId;
+  }
+  const seen = (list) => list.map((d) => d.label || '?').join(' | ') || 'none listed';
   async function listen() {
     if (input) return;
     input = { stop: () => {} }; // guard against double taps while we start
     audio(); // touch the AudioContext inside the tap (iOS gesture rule)
     // Mode A = raw guitar (no voice processing). Mode B = Safari defaults, used if A gives digital silence on this iPad.
     const MODES = [
-      { name: 'raw', c: { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } } },
-      { name: 'default', c: { audio: true } }
+      { name: 'raw', a: RAW },
+      { name: 'default', a: {} }
     ];
-    let mode = 0, stream, src, an, mute, buf, label, ac;
+    let mode = 0, stream, src, an, mute, buf, label, ac, inputs = [];
     async function open(m) {
-      try { stream = await navigator.mediaDevices.getUserMedia(MODES[m].c); }
+      try { const r = await openInput(MODES[m].a); stream = r.stream; inputs = r.list; }
       catch (e) {
         input = null;
         say('input', 'No access to the input: ' + e.message + '\nOn iPad: Settings › Apps › Safari › Microphone › Allow, then reopen Jazzbug.');
@@ -226,7 +259,7 @@
       src.connect(an); an.connect(mute); mute.connect(ac.destination);
       buf = new Float32Array(an.fftSize);
       const st = track.getSettings ? track.getSettings() : {};
-      diag = 'input "' + label + '" · mode ' + MODES[m].name + ' · track ' + track.readyState + (track.muted ? ' (muted)' : '') + ' · audio engine ' + ac.state + ' @' + ac.sampleRate + ' Hz' + (st.sampleRate ? ' · track ' + st.sampleRate + ' Hz' : '');
+      diag = 'input "' + label + '" · mode ' + MODES[m].name + ' · track ' + track.readyState + (track.muted ? ' (muted)' : '') + ' · audio engine ' + ac.state + ' @' + ac.sampleRate + ' Hz' + (st.sampleRate ? ' · track ' + st.sampleRate + ' Hz' : '') + '\ninputs Safari can see: ' + seen(inputs);
       return true;
     }
     function close() { try { src.disconnect(); an.disconnect(); mute.disconnect(); } catch (e) {} if (stream) stream.getTracks().forEach((t) => t.stop()); }
@@ -269,7 +302,12 @@
     function report() {
       const heard = Object.keys(notes);
       const state = peakDb > -45 && heard.length ? 'ok' : 'bad';
-      const why = !everNonZero ? ' — no data reached the page at all (Safari audio path problem, not the guitar)' : peakDb < -60 ? ' — signal arrives but is very weak: check the iRig 2 is the input and its gain is up' : '';
+      const onlyBuiltin = inputs.length && inputs.every((d) => BUILTIN.test(d.label || ''));
+      const why = !everNonZero ? ' — no data reached the page at all (Safari audio path problem, not the guitar)'
+        : state === 'ok' ? ''
+        : onlyBuiltin ? ' — Safari only sees the iPad microphone, not the iRig: unplug and re-plug the iRig with Jazzbug open, then Listen again'
+        : BUILTIN.test(label || '') ? ' — this is the iPad microphone: pick the iRig / headset input in the Input menu'
+        : ' — signal is weak: turn the iRig 2 gain up';
       const line = diag + ' · loudest ' + (everNonZero ? peakDb.toFixed(0) + ' dB' : 'silence') + ' · notes heard: ' + (heard.join(' ') || 'none') + why;
       say('input', line); setStamp('input', state, state === 'ok' ? 'GUITAR HEARD' : 'NO GUITAR'); record('input', line, state);
     }
@@ -296,7 +334,7 @@
     if (rec) return;
     if (!window.MediaRecorder) { say('rec', 'This browser cannot record. iPadOS 14.3+ Safari can.'); setStamp('rec', 'bad', 'NO RECORDER'); record('rec', 'MediaRecorder missing', 'bad'); return; }
     let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+    try { stream = (await openInput(RAW)).stream; }
     catch (e) { say('rec', 'No access to the input: ' + e.message); setStamp('rec', 'bad', 'NO ACCESS'); return; }
     const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
     const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
@@ -365,7 +403,7 @@
 
   // ---------- report ----------
   function reportText() {
-    const head = 'Jazzbug device check ' + new Date().toISOString() + '\n' + navigator.userAgent + '\n';
+    const head = 'Jazzbug device check (build ' + BUILD + ') ' + new Date().toISOString() + '\n' + navigator.userAgent + '\n';
     const body = Object.keys(results).map((k) => k + ': ' + results[k]).join('\n') || '(no tests run yet)';
     return head + body;
   }
@@ -384,6 +422,8 @@
     on('b-device', testDevice); on('b-persist', persist); on('b-draw', testDraw);
     on('b-mem', loadMem); on('b-trio', playTrio); on('b-trio-stop', () => trio && trio.stop());
     on('b-in', listen); on('b-in-stop', () => input && input.stop());
+    const sel = $('#sel-in');
+    if (sel) sel.addEventListener('change', () => { inputId = sel.value; if (input) { input.stop(); listen(); } });
     on('b-rec', startRec); on('b-rec-stop', () => rec && rec.stop()); on('b-rec-save', saveTake);
     on('b-mark', saveMark); on('b-backup', backup); on('b-report', copyReport); on('b-report-save', saveReport);
     $('#f-restore').addEventListener('change', (e) => e.target.files[0] && restore(e.target.files[0]));
