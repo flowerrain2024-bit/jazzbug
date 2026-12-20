@@ -75,9 +75,19 @@
   // ---- offline (service worker) ----
   const flag = document.getElementById('offlineFlag');
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => {
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      // Look for a new build whenever the app comes back to the front (iPad apps are rarely fully closed).
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+      return navigator.serviceWorker.ready;
+    }).then(() => {
       flag.textContent = 'Ready offline'; flag.classList.add('ok');
     }).catch((e) => { flag.textContent = 'Offline not available: ' + e.message; });
+    // A new build took over: reload once so the page runs the new files.
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !reloaded) { reloaded = true; location.reload(); }
+    });
   } else {
     flag.textContent = 'Offline needs https';
   }

@@ -1,6 +1,6 @@
 // Jazzbug service worker: app files cached at install, fonts cached on first use.
 // Bump VERSION whenever any app file changes so iPads pick up the new build.
-const VERSION = 'jazzbug-0.0.4';
+const VERSION = 'jazzbug-0.0.5';
 const APP = [
   './', 'index.html', 'css/app.css', 'js/store.js', 'js/check.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-512.png'
@@ -8,7 +8,8 @@ const APP = [
 const FONT_CACHE = 'jazzbug-fonts';
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(APP)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's HTTP cache, so a new version never stores old files.
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(APP.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -29,9 +30,23 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.origin !== location.origin) return;
-  // App files: cache-first, fall back to network, then to the shell for navigations.
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).catch(() => {
-    if (e.request.mode === 'navigate') return caches.match('index.html');
-    throw new Error('offline');
-  })));
+  // App files: network first (always the newest build when online), cache when offline or slow (3 s).
+  e.respondWith((async () => {
+    const cache = await caches.open(VERSION);
+    const net = fetch(e.request, { cache: 'no-cache' }).then((res) => {
+      if (res.ok && url.pathname.indexOf('/sw.js') < 0) cache.put(e.request, res.clone());
+      return res;
+    });
+    const slow = new Promise((r) => setTimeout(r, 3000));
+    const fallback = async () => (await cache.match(e.request, { ignoreSearch: true })) || (e.request.mode === 'navigate' ? cache.match('index.html') : undefined);
+    try {
+      const res = await Promise.race([net, slow]);
+      if (res) return res;
+      return (await fallback()) || await net;
+    } catch (err) {
+      const hit = await fallback();
+      if (hit) return hit;
+      throw err;
+    }
+  })());
 });
