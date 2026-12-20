@@ -126,12 +126,16 @@
     gains: {},
     setTrack(name, on) {
       Player.tracks[name] = on;
-      if (Player.gains[name]) Player.gains[name].gain.setTargetAtTime(on ? Player.vol[name] : 0, Audio.ctx().currentTime, 0.02);
+      if (Player.gains[name]) Player.gains[name].gain.setTargetAtTime(on ? Player.level(name) : 0, Audio.ctx().currentTime, 0.02);
     },
-    vol: { guitar: 0.4, piano: 0.3, bass: 0.3, drums: 0.3 },
+    // slider 0..1 -> gain: squared so the bottom of the slider is fine control, times a per-instrument trim
+    // (guitar, bass and drums synthesise much louder than the piano)
+    vol: { guitar: 0.5, piano: 0.55, bass: 0.5, drums: 0.5 },
+    trim: { guitar: 0.45, piano: 1, bass: 0.3, drums: 0.3 },
+    level(name) { const v = Player.vol[name]; return v * v * Player.trim[name]; },
     setVol(name, v) {
       Player.vol[name] = v;
-      if (Player.gains[name] && Player.tracks[name]) Player.gains[name].gain.setTargetAtTime(v, Audio.ctx().currentTime, 0.02);
+      if (Player.gains[name] && Player.tracks[name]) Player.gains[name].gain.setTargetAtTime(Player.level(name), Audio.ctx().currentTime, 0.02);
     },
     // lick view: {notes, chords}; opts: {tempo, loop, countIn, feel, bpb}
     play(v, opts) {
@@ -167,7 +171,7 @@
       // mixer
       const master = ac.createGain(); master.gain.value = 0.9; master.connect(ac.destination);
       Player.gains = {};
-      ['guitar', 'piano', 'bass', 'drums'].forEach((t) => { const g = ac.createGain(); g.gain.value = Player.tracks[t] ? Player.vol[t] : 0; g.connect(master); Player.gains[t] = g; });
+      ['guitar', 'piano', 'bass', 'drums'].forEach((t) => { const g = ac.createGain(); g.gain.value = Player.tracks[t] ? Player.level(t) : 0; g.connect(master); Player.gains[t] = g; });
       const count = opts.countIn ? bpb : 0;
       const t0 = ac.currentTime + 0.12 + count * spb;
       for (let i = 0; i < count; i++) playCymbal(ac, Player.gains.drums, t0 - (count - i) * spb, i === 0 ? 0.5 : 0.35, true);
