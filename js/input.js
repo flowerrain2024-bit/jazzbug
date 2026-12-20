@@ -27,6 +27,8 @@
   const Input = {
     get on() { return !!st; },
     monitor: true,
+    gain: 2,
+    setGain(v) { Input.gain = v; if (st && st.vol) st.vol.gain.setTargetAtTime(v, JBAudio.ctx().currentTime, 0.02); },
     async start(canvas, label, levelEl) {
       if (st) return;
       if (window.JBPlayer && JBPlayer.playing) JBPlayer.stop();
@@ -42,10 +44,14 @@
       const an = ac.createAnalyser(); an.fftSize = 2048;
       const mute = ac.createGain(); mute.gain.value = 0;
       const mon = ac.createGain();
+      // guitar level: a boost the player sets, then a limiter so loud notes never crack
+      const vol = ac.createGain(); vol.gain.value = Input.gain;
+      const lim = ac.createDynamicsCompressor();
+      lim.threshold.value = -6; lim.knee.value = 4; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
       const name = stream.getAudioTracks()[0].label || 'input';
       const builtin = BUILTIN.test(name);
       mon.gain.value = Input.monitor && !builtin ? 1 : 0;
-      mono.connect(an); an.connect(mute); mute.connect(ac.destination); mono.connect(mon); mon.connect(ac.destination);
+      mono.connect(an); an.connect(mute); mute.connect(ac.destination); mono.connect(vol); vol.connect(lim); lim.connect(mon); mon.connect(ac.destination);
       const buf = new Float32Array(an.fftSize), g = canvas.getContext('2d');
       label.textContent = builtin ? '● iPad microphone (plug in the iRig)' : '● ' + name;
       label.style.color = builtin ? '#E0A040' : '#A9BC5A';
@@ -66,7 +72,7 @@
         raf = requestAnimationFrame(draw);
       };
       draw();
-      st = { stop: () => { cancelAnimationFrame(raf); try { src.disconnect(); mono.disconnect(); mon.disconnect(); } catch (e) {} stream.getTracks().forEach((t) => t.stop()); }, mon, builtin };
+      st = { stop: () => { cancelAnimationFrame(raf); try { src.disconnect(); mono.disconnect(); vol.disconnect(); lim.disconnect(); mon.disconnect(); } catch (e) {} stream.getTracks().forEach((t) => t.stop()); }, mon, vol, builtin };
     },
     setMonitor(on) { Input.monitor = on; if (st && st.mon) st.mon.gain.value = on && !st.builtin ? 1 : 0; },
     stop() { if (st && st.stop) st.stop(); st = null; }

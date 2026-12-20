@@ -82,7 +82,7 @@
   // =====================================================================================
   // Lick page
   const COF = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5];
-  const ui = { skel: true, cells: true, rhythm: false, contour: false, g: { beat: true, deg: true, guide: true, theory: true }, heard: true, tool: 'none', ink: '#55504A', notesOn: true, loop: true, countIn: true };
+  const ui = { skel: true, cells: true, contour: false, g: { beat: true, deg: true, guide: true, theory: true }, heard: true, tool: 'none', ink: '#55504A', notesOn: true, loop: true, countIn: true };
   let cur = null;   // {lick, v, keyPc, tempo, strokes}
 
   function renderLick() { return `<div class="lick" id="lick"><div class="loading pencil">Loading…</div></div>`; }
@@ -98,6 +98,7 @@
     cur = { lick, keyPc: p.key != null ? p.key : orig, tempo: p.tempo || Math.min(lick.tempo, 120), strokes: [] };
     try { cur.strokes = (await JBStore.get('notes', 'lick:' + id)) || []; } catch (e) {}
     try { const mix = await JBStore.get('settings', 'mix'); if (mix) Object.assign(JBPlayer.vol, mix); } catch (e) {}
+    try { const ig = await JBStore.get('settings', 'inGain'); if (ig) JBInput.gain = ig; } catch (e) {}
     const fam = D.FAMILIES[lick.family];
     const list = data.licks.filter((l) => l.structure === lick.structure);
     const pos = list.indexOf(lick);
@@ -120,7 +121,7 @@
           <div class="row" style="gap: 8px" id="stamps"></div>
         </div>
       </section>
-      <section class="lk-tab" id="tab" aria-label="Tab with analysis"><div class="tab-scroll" id="tabScroll"><div class="tab-in" id="tabIn"></div><canvas id="ink" class="ink"></canvas></div><div class="countdown" id="cd"></div></section>
+      <section class="lk-tab" id="tab" aria-label="Tab with analysis"><div class="tab-scroll" id="tabScroll"><div class="tab-in" id="tabIn"></div><canvas id="ink" class="ink"></canvas></div><div class="countdown" id="cd"></div><div class="draw-flag" id="drawFlag"></div></section>
       <section class="lk-gram" aria-label="Grammar">
         <div class="gram-bar"><span class="label">Grammar · show / hide</span><span id="gToggles"></span><span class="divider"></span><span class="label">Degrees vs</span><span id="degModes"></span></div>
         <div class="g-scroll" id="gScroll"><div id="gRows"></div></div>
@@ -130,15 +131,14 @@
         <span class="label">Layers</span>
         <button class="chip red-line" id="lSkel">Skeleton · red pencil</button>
         <button class="chip blue-line" id="lCells">Cells · blue pencil</button>
-        <button class="chip" id="lRhythm">Rhythm</button>
         <button class="chip" id="lContour">Contour</button>
         <span id="layerInfo" class="pencil" style="font-size: 19px"></span>
         <span style="flex: 1"></span>
         <div role="toolbar" aria-label="My notes" class="row" style="gap: 6px">
           <span class="label">My notes</span>
-          <button class="icon-btn" id="pen" aria-label="Pencil"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/></svg></button>
+          <button class="icon-btn" id="pen" aria-label="Pencil"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/></svg></button>
           ${[['#55504A', 'Graphite pencil'], ['#B3261E', 'Red pencil'], ['#26427C', 'Blue pencil']].map(([c, n]) => `<button class="ink-dot" data-ink="${c}" aria-label="${n}"><span style="background:${c}"></span></button>`).join('')}
-          <button class="icon-btn" id="eraser" aria-label="Eraser"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8 20h12"/><path d="M3 15l9-9 6 6-7 7H7z"/></svg></button>
+          <button class="icon-btn" id="eraser" aria-label="Eraser"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8 20h12"/><path d="M3 15l9-9 6 6-7 7H7z"/></svg></button>
           <button class="key-btn small" id="clearInk">Clear</button>
           <button class="key-btn small" id="hideInk">Hide notes</button>
         </div>
@@ -167,6 +167,7 @@
             <div style="flex: none; width: 190px"><div class="in-k">INPUT · iRIG 2</div><div class="in-s" id="inLabel">Off</div></div>
             <canvas id="inWave" width="800" height="44" aria-label="Live input waveform"></canvas>
             <span class="mono" id="inLevel" style="width: 64px">— dB</span>
+            <label class="in-vol"><span>Guitar <b id="inGainV">×${JBInput.gain.toFixed(1)}</b></span><input type="range" id="inGain" min="0.5" max="8" step="0.1" value="${JBInput.gain}" aria-label="Guitar input volume"></label>
             <button class="key-btn small dark" id="inBtn">Listen</button>
             <button class="key-btn small dark" id="monBtn">Hear: ON</button>
           </section>
@@ -183,9 +184,9 @@
   // never collide; when the line no longer fits the panel scrolls sideways.
   let geo = null;
   const MINGAP = 34, MINBEAT = 46;
-  const T0 = 100, SG = 22;                       // first string y, string gap
-  const RS = T0 + 5 * SG + 12, STEM = 28;         // rhythm stems: top, length
-  const TAB_H = RS + STEM + 44;
+  const T0 = 120, SG = 22;                       // first string y, string gap
+  const YB = T0 + 5 * SG + 26;                    // stems hang from the fret numbers down to the beams here
+  const TAB_H = YB + 22;
   function beatDiv(fr) {
     for (const d of [1, 2, 4, 3, 6, 8, 5, 7]) if (fr.every((f) => Math.abs(f * d - Math.round(f * d)) < 0.04)) return d;
     return 4;
@@ -253,9 +254,9 @@
     for (let k = 0; k <= nb; k++) {
       const b = startB + k, xx = x(b);
       if (D.mod(b, bpb) === 0) {
-        sv.push(`<line x1="${xx}" y1="${T0 - 6}" x2="${xx}" y2="${T0 + 5 * SG + 6}" class="bar"/>`);
-        if (k < nb) h += `<span class="t-barno" style="left:${xx + 4}px;top:${T0 - 20}px">${b < 0 ? 'pickup' : 'bar ' + (b / bpb + 1)}</span>`;
-      } else if (k < nb) sv.push(`<line x1="${xx}" y1="${T0}" x2="${xx}" y2="${T0 + 5 * SG}" class="beat"/>`);
+        sv.push(`<line x1="${xx}" y1="${T0 - 32}" x2="${xx}" y2="${YB}" class="bar"/>`);
+        if (k < nb) h += `<span class="t-barno" style="left:${xx + 4}px;top:${T0 - 46}px">${b < 0 ? 'pickup' : 'bar ' + (b / bpb + 1)}</span>`;
+      } else if (k < nb) sv.push(`<line x1="${xx}" y1="${T0 - 8}" x2="${xx}" y2="${T0 + 5 * SG}" class="beat"/>`);
     }
     // ---- cells ----
     if (ui.cells) g.cells.forEach(([a, b, dev]) => {
@@ -279,32 +280,33 @@
     // ---- count ----
     if (ui.g.beat) for (let k = 0; k < nb; k++) {
       const b = startB + k;
-      h += `<span class="t-count" style="left:${x(b)}px;top:${RS + STEM + 20}px">${D.mod(b, bpb) + 1}</span><span class="t-count and" style="left:${x(b + 0.5)}px;top:${RS + STEM + 20}px">&amp;</span>`;
+      h += `<span class="t-count" style="left:${x(b)}px;top:${T0 - 26}px">${D.mod(b, bpb) + 1}</span><span class="t-count and" style="left:${x(b + 0.5)}px;top:${T0 - 26}px">&amp;</span>`;
     }
     h += `<svg class="tab-svg" width="${W}" height="${TAB_H}" viewBox="0 0 ${W} ${TAB_H}" aria-hidden="true">${sv.join('')}</svg>`;
-    h += `<div class="playhead" id="ph" style="left:${x(startB)}px;top:${T0 - 30}px;height:${RS + STEM - T0 + 36}px;opacity:0"></div>`;
+    h += `<div class="playhead" id="ph" style="left:${x(startB)}px;top:${T0 - 30}px;height:${YB - T0 + 34}px;opacity:0"></div>`;
     tab.innerHTML = h;
     $('#cd').textContent = '';
     $('#shownIn').textContent = cur.keyPc !== D.rootOf(lick.key) ? ', shown in ' + D.spell(cur.keyPc, cur.keyPc) : '';
     drawGrammar();
     drawCof();
     sizeInk();
-    $('#layerInfo').textContent = ui.rhythm ? rhythmText() : ui.contour ? 'Contour: ' + g.contour : '';
+    $('#layerInfo').textContent = ui.contour ? 'Contour: ' + g.contour : '';
     // filling the grammar rows can make the page scroll and the panel narrower: fit again once
     if (Math.abs(scroller.clientWidth - geo.cw) > 1 && !layout.again) { layout.again = true; layout(); layout.again = false; }
   }
 
-  // Rhythm under the tab, the way tab books print it: stems, beams within a beat, flags, dots, tuplet numbers, rests.
+  // Rhythm in the tab, the way tab books print it (stems hang from the fret numbers): stems, beams within a beat, flags, dots, tuplet numbers, rests.
   function rhythm(v, startB, nb, x, bpb) {
     const N = v.notes.length, out = [];
-    const yT = RS, yB = RS + STEM;
+    const yB = YB;
+    const top = (i) => T0 + (v.gtr[i][0] - 1) * SG + 11;   // just under the fret number
     const rel = v.notes.map((n) => n[1] - startB);
     const inBeat = Array.from({ length: nb }, () => []);
     rel.forEach((r, i) => { const k = Math.floor(r + 1e-6); if (k >= 0 && k < nb) inBeat[k].push(i); });
     let soundTo = -1;            // beat position (relative) the last note still sounds until
     let covered = -1;            // beats taken by a long note value
     const restAt = (xx, kind) => {
-      const y = yT + 2;
+      const y = T0 + 2 * SG - 12;                           // rests sit in the middle of the strings
       if (kind === 'q') out.push(`<path class="rest" d="M${xx - 2} ${y} l5 6 l-5 6 l5 6 m-1 0 c-5 -3 -6 4 -1 6"/>`);
       else {
         const hooks = kind === '16' ? 2 : 1;
@@ -346,8 +348,8 @@
         let beats = Math.max(1, Math.min(Math.floor(nxt - rel[i] + 0.05), Math.round(v.notes[i][2] + 0.25), bpb - D.mod(startB + k, bpb)));
         beats = Math.min(beats, 4);
         const xx = x(startB + rel[i]);
-        if (beats < 4) out.push(`<line class="stem" x1="${xx}" y1="${yT}" x2="${xx}" y2="${yB}"/>`);
-        if (beats >= 2) out.push(`<circle class="hollow" cx="${xx}" cy="${beats >= 4 ? yT + 6 : yB}" r="3.6"/>`);
+        if (beats < 4) out.push(`<line class="stem" x1="${xx}" y1="${top(i)}" x2="${xx}" y2="${yB}"/>`);
+        if (beats >= 2) out.push(`<circle class="hollow" cx="${xx}" cy="${beats >= 4 ? yB - 4 : yB}" r="3.6"/>`);
         if (beats === 3) out.push(`<circle class="restdot" cx="${xx + 8}" cy="${yB - 2}" r="1.8"/>`);
         covered = k + beats - 1;
         soundTo = rel[i] + v.notes[i][2];
@@ -355,7 +357,7 @@
       }
       const xs = ids.map((i) => x(startB + rel[i]));
       xs.forEach((xx, j) => {
-        out.push(`<line class="stem" x1="${xx}" y1="${yT}" x2="${xx}" y2="${yB}"/>`);
+        out.push(`<line class="stem" x1="${xx}" y1="${top(ids[j])}" x2="${xx}" y2="${yB}"/>`);
         if (dots[j]) out.push(`<circle class="restdot" cx="${xx + 6}" cy="${yB - 3}" r="1.8"/>`);
       });
       // beam groups: runs of notes with at least one beam, broken by rests inside the beat
@@ -517,6 +519,8 @@
     cv.width = geo.W * dpr; cv.height = TAB_H * dpr;
     cv.style.width = geo.W + 'px'; cv.style.height = TAB_H + 'px';
     cv.classList.toggle('active', ui.tool !== 'none');
+    $('#tab').classList.toggle('drawing', ui.tool !== 'none');
+    $('#drawFlag').textContent = ui.tool === 'pen' ? 'Drawing · tap the pencil again to stop' : ui.tool === 'eraser' ? 'Erasing · tap the eraser again to stop' : '';
     drawInk();
   }
   function drawInk() {
@@ -526,6 +530,7 @@
     if (!ui.notesOn) return;
     cur.strokes.forEach((s) => {
       g.strokeStyle = s.c; g.lineWidth = 2.4 * (window.devicePixelRatio || 1); g.lineCap = 'round'; g.lineJoin = 'round';
+      if (s.p.length === 1) { g.fillStyle = s.c; g.beginPath(); g.arc(s.p[0][0] * cv.width, s.p[0][1] * cv.height, g.lineWidth, 0, 7); g.fill(); return; }
       g.beginPath(); s.p.forEach(([px, py], i) => { const X = px * cv.width, Y = py * cv.height; i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.stroke();
     });
   }
@@ -543,7 +548,7 @@
   function drawStamps() {
     const p = prog(cur.lick.id);
     $('#stamps').innerHTML = STAMPS.map((n, i) => `<button class="stamp-btn ${p.level === i + 1 ? 'on' : ''}" data-stamp="${i + 1}" style="transform: rotate(${i % 2 ? 3 : -3}deg)" aria-pressed="${p.level === i + 1}">${n}</button>`).join('') +
-      `<button class="like ${p.like ? 'on' : ''}" id="like" aria-label="Like this lick" aria-pressed="${!!p.like}"><svg width="20" height="20" viewBox="0 0 24 24" fill="${p.like ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.5 3 4.5 6.8 4.5c2.2 0 3.6 1.3 4.2 2.4.6-1.1 2-2.4 4.2-2.4 3.8 0 5.9 4 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg></button>`;
+      `<button class="like ${p.like ? 'on' : ''}" id="like" aria-label="Like this lick" aria-pressed="${!!p.like}"><svg width="30" height="30" viewBox="0 0 24 24" fill="${p.like ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.5 3 4.5 6.8 4.5c2.2 0 3.6 1.3 4.2 2.4.6-1.1 2-2.4 4.2-2.4 3.8 0 5.9 4 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg></button>`;
   }
   function play() {
     JBPlayer.prepare(cur.v);
@@ -557,7 +562,7 @@
     $('#tLoop').classList.toggle('down', ui.loop); $('#tLoop').classList.toggle('on', ui.loop);
     $('#tCount').classList.toggle('down', ui.countIn); $('#tCount').classList.toggle('on', ui.countIn);
     document.querySelectorAll('.track').forEach((b) => { const on2 = JBPlayer.tracks[b.dataset.track]; b.classList.toggle('on', on2); });
-    ['lSkel', 'lCells', 'lRhythm', 'lContour'].forEach((id, i) => $('#' + id).classList.toggle('on', [ui.skel, ui.cells, ui.rhythm, ui.contour][i]));
+    ['lSkel', 'lCells', 'lContour'].forEach((id, i) => $('#' + id).classList.toggle('on', [ui.skel, ui.cells, ui.contour][i]));
     $('#pen').classList.toggle('on', ui.tool === 'pen'); $('#eraser').classList.toggle('on', ui.tool === 'eraser');
     document.querySelectorAll('.ink-dot').forEach((b) => b.classList.toggle('on', b.dataset.ink === ui.ink));
     $('#hideInk').textContent = ui.notesOn ? 'Hide notes' : 'Show notes';
@@ -597,7 +602,6 @@
       else if (id === 'tCount') ui.countIn = !ui.countIn;
       else if (id === 'lSkel') { ui.skel = !ui.skel; layout(); }
       else if (id === 'lCells') { ui.cells = !ui.cells; layout(); }
-      else if (id === 'lRhythm') { ui.rhythm = !ui.rhythm; layout(); }
       else if (id === 'lContour') { ui.contour = !ui.contour; layout(); }
       else if (id === 'pen') { ui.tool = ui.tool === 'pen' ? 'none' : 'pen'; sizeInk(); }
       else if (id === 'eraser') { ui.tool = ui.tool === 'eraser' ? 'none' : 'eraser'; sizeInk(); }
@@ -608,6 +612,7 @@
       syncTransport();
     });
     root.addEventListener('input', (e) => {
+      if (e.target.id === 'inGain') { JBInput.setGain(+e.target.value); $('#inGainV').textContent = '×' + (+e.target.value).toFixed(1); JBStore.put('settings', 'inGain', JBInput.gain).catch(() => {}); return; }
       const r = e.target.closest('[data-vol]'); if (!r) return;
       JBPlayer.setVol(r.dataset.vol, +r.value);
       JBStore.put('settings', 'mix', JBPlayer.vol).catch(() => {});
@@ -635,6 +640,9 @@
     });
     const end = () => { if (stroke) { stroke = null; saveInk(); } };
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+    // iPad Safari can still take a finger drag inside a scrolling panel as a scroll: block it while drawing
+    const hold = (e) => { if (ui.tool !== 'none') e.preventDefault(); };
+    cv.addEventListener('touchstart', hold, { passive: false }); cv.addEventListener('touchmove', hold, { passive: false });
     window.addEventListener('resize', onResize);
     // the page scrollbar can appear after the first layout and narrow the panel: lay out again when it does
     if (window.ResizeObserver) { ro = new ResizeObserver(() => { const s = $('#tabScroll'); if (s && geo && Math.abs(s.clientWidth - geo.cw) > 1) layout(); }); ro.observe($('#tabScroll')); }

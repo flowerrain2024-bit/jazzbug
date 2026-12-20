@@ -147,7 +147,7 @@ select.key-btn { appearance: none; -webkit-appearance: none; padding-right: 28px
 .lk-right { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex: none; }
 .stamp-btn { min-height: 44px; padding: 0 12px; background: transparent; color: var(--ink2); border: 2px dashed var(--ink2); font-family: Oswald, sans-serif; font-weight: 600; font-size: 13px; letter-spacing: .12em; }
 .stamp-btn.on { background: var(--red); color: #F3E9D2; border: 3px double var(--paper); }
-.like { width: 44px; height: 44px; background: transparent; border: 2px solid var(--ink); border-radius: 50%; color: var(--red); display: inline-flex; align-items: center; justify-content: center; }
+.like { width: 54px; height: 54px; background: transparent; border: 2px solid var(--ink); border-radius: 50%; color: var(--red); display: inline-flex; align-items: center; justify-content: center; }
 .lk-tab { position: relative; background: var(--paper2); border: 2px solid var(--ink); padding: 10px 24px 6px; }
 .tab-scroll { position: relative; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
 .tab-in { position: relative; }
@@ -180,6 +180,14 @@ select.key-btn { appearance: none; -webkit-appearance: none; padding-right: 28px
 .t-count { position: absolute; transform: translateX(-50%); font-family: 'Courier Prime', monospace; font-weight: 700; font-size: 14px; color: var(--ink); }
 .t-count.and { font-weight: 400; color: var(--ink2); font-size: 12px; }
 .playhead { position: absolute; width: 3px; margin-left: -1px; background: var(--red); z-index: 4; transition: opacity .2s; }
+.lk-tab.drawing { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue); }
+.lk-tab.drawing .tab-scroll { overflow-x: hidden; }
+.draw-flag { position: absolute; left: 12px; top: -15px; z-index: 6; padding: 3px 10px; background: var(--blue); color: var(--paper); font-family: Oswald, sans-serif; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; border-radius: 3px; }
+.draw-flag:empty { display: none; }
+.ink { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.in-vol { display: flex; flex-direction: column; gap: 2px; font-family: Oswald, sans-serif; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #BDAA8C; }
+.in-vol b { color: #F3E9D2; font-weight: 500; }
+.in-vol input { width: 130px; accent-color: #E0452F; }
 .countdown { position: absolute; right: 14px; top: 4px; font-family: 'Abril Fatface', serif; font-size: 40px; color: var(--red); z-index: 6; }
 .lk-gram { position: relative; border: 2px solid var(--ink); border-top: none; margin-top: -12px; padding: 0 24px 10px; }
 .gram-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--rule); padding: 6px 0; }
@@ -201,10 +209,10 @@ select.key-btn { appearance: none; -webkit-appearance: none; padding-right: 28px
 .g-theory p { margin: 0; padding: 4px 14px 0 10px; border-left: 2px solid var(--ink); font-size: 13px; line-height: 1.45; }
 .g-theory b { font-family: Oswald, sans-serif; font-weight: 600; letter-spacing: .08em; font-size: 12px; color: var(--blue); }
 .lk-layers { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.icon-btn { width: 44px; height: 44px; border: 2px solid var(--ink); border-radius: 4px; background: transparent; display: inline-flex; align-items: center; justify-content: center; }
+.icon-btn { width: 54px; height: 54px; border: 2px solid var(--ink); border-radius: 4px; background: transparent; display: inline-flex; align-items: center; justify-content: center; }
 .icon-btn.on { background: var(--ink); color: var(--paper); }
-.ink-dot { width: 30px; height: 44px; padding: 0; border: none; background: transparent; display: inline-flex; align-items: center; justify-content: center; }
-.ink-dot span { width: 20px; height: 20px; border-radius: 50%; }
+.ink-dot { width: 44px; height: 54px; padding: 0; border: none; background: transparent; display: inline-flex; align-items: center; justify-content: center; }
+.ink-dot span { width: 30px; height: 30px; border-radius: 50%; }
 .ink-dot.on span { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
 .lk-bottom { display: flex; align-items: flex-end; gap: 24px; margin-top: 4px; }
 .lk-controls { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
