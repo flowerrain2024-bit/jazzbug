@@ -395,14 +395,20 @@ for c in pick:
     origin = math.floor(c['s0'] / bpb) * bpb          # bar line of the structure's first bar
     ln = [{'p': ns[i]['p'] + c['shift'], 'pos': round(ns[i]['pos'] - origin, 3), 'dur': round(ns[i]['dur'], 3),
            'div': ns[i]['div']} for i in c['idx']]
-    # chords clipped to the lick's span (from the bar of its first note to its end)
+    # every chord of the tune under the lick, clipped to its span (from the bar of its first note to its end);
+    # chords before the structure starts are the lead-in and are flagged so the page can show them apart
     lo = math.floor(min(x['pos'] for x in ln) / bpb) * bpb
     hi = max(x['pos'] + x['dur'] for x in ln)
+    s_start = c['evs'][0]['start'] - origin
+    s_end = c['evs'][-1]['start'] - origin + c['evs'][-1]['beats']
     evs = []
-    for e in c['evs']:
+    for e in events[c['melid']]:
+        if e['start'] - origin >= s_end:      # the structure's arrival chord is the last one shown
+            continue
         a0, a1 = max(e['start'] - origin, lo), min(e['start'] - origin + e['beats'], math.ceil(hi))
         if a1 > a0:
-            evs.append({'root': e['root'], 'q': e['q'], 'start': a0, 'beats': a1 - a0, 'sym': e['sym']})
+            evs.append({'root': e['root'], 'q': e['q'], 'start': a0, 'beats': a1 - a0, 'sym': e['sym'],
+                        'lead': e['start'] - origin < s_start})
     g = analyse(ln, evs, bpb)
     gtr = finger([x['p'] for x in ln])
     nbars = math.ceil((max(x['pos'] + x['dur'] for x in ln)) / bpb)
@@ -414,7 +420,7 @@ for c in pick:
         'key': c['seg']['key'], 'performer': info['performer'], 'instrument': info['instrument'],
         'tune': info['title'], 'year': info.get('year'), 'tempo': round(info['tempo']), 'feel': info['feel'],
         'style': info['style'], 'level': level, 'beatsPerBar': bpb, 'bars': max(1, nbars),
-        'chords': [[disp(e['sym']), e['start'], e['beats']] for e in evs],
+        'chords': [[disp(e['sym']), e['start'], e['beats']] + ([1] if e['lead'] else []) for e in evs],
         'notes': [[x['p'], x['pos'], x['dur']] for x in ln],
         'gtr': gtr, 'octaveShift': c['shift'] // 12,
         'grammar': g,

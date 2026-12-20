@@ -153,6 +153,8 @@ select.key-btn { appearance: none; -webkit-appearance: none; padding-right: 28px
 .tab-in { position: relative; }
 .tab-svg { position: absolute; left: 0; top: 0; pointer-events: none; }
 .tab-svg .cz1 { fill: rgba(122, 87, 24, .07); }
+.tab-svg .czl { fill: rgba(90, 76, 60, .035); }
+.t-chord.lead { color: var(--ink2); font-weight: 400; font-style: italic; }
 .tab-svg .cz2 { fill: rgba(38, 66, 124, .06); }
 .tab-svg .cstart { stroke: var(--ink); stroke-width: 2; }
 .tab-svg .str { stroke: var(--ink); stroke-opacity: .5; stroke-width: 1; }
@@ -161,8 +163,9 @@ select.key-btn { appearance: none; -webkit-appearance: none; padding-right: 28px
 .tab-svg .stem, .tab-svg .flag { stroke: var(--ink); stroke-width: 1.6; fill: none; }
 .tab-svg .beam { stroke: var(--ink); stroke-width: 4; }
 .tab-svg .hollow { fill: var(--paper2); stroke: var(--ink); stroke-width: 1.6; }
-.tab-svg .rest { stroke: var(--ink); stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.tab-svg .rest { stroke: var(--ink2); stroke-opacity: .75; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .tab-svg .restdot { fill: var(--ink); }
+.tab-svg .rest + .restdot { fill: var(--ink2); }
 .tab-svg .tup { font-family: Oswald, sans-serif; font-size: 12px; fill: var(--ink); text-anchor: middle; }
 .tab-svg .contour { fill: none; stroke: var(--brass); stroke-width: 3; opacity: .55; stroke-linejoin: round; }
 .ink { position: absolute; left: 0; top: 0; border: none; background: transparent; pointer-events: none; z-index: 5; }

@@ -104,7 +104,7 @@
     ps = ps.map((p) => p + o);
     return {
       t, keyPc, notes: lick.notes.map((n, i) => [ps[i], n[1], n[2]]),
-      chords: lick.chords.map((c) => [transposeChord(c[0], t, keyPc), c[1], c[2]]),
+      chords: lick.chords.map((c) => [transposeChord(c[0], t, keyPc), c[1], c[2], c[3] ? 1 : 0]),   // c[3]: lead-in chord before the structure
       gtr: t === 0 && o === 0 ? lick.gtr : finger(ps)
     };
   }

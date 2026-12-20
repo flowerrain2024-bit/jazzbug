@@ -54,12 +54,17 @@
       lim.curve = curve;
       const name = stream.getAudioTracks()[0].label || 'input';
       const builtin = BUILTIN.test(name);
-      mon.gain.value = Input.monitor && !builtin ? 1 : 0;
+      // the monitor fades in over a second so a feedback loop is caught before it gets loud
+      mon.gain.setValueAtTime(0, ac.currentTime);
+      if (Input.monitor && !builtin) mon.gain.setTargetAtTime(1, ac.currentTime + 0.2, 0.3);
+      const raw = ac.createAnalyser(); raw.fftSize = 2048; mono.connect(raw); raw.connect(mute);
+      const rbuf = new Float32Array(raw.fftSize);
       mono.connect(hp); hp.connect(vol); vol.connect(pre); pre.connect(lim); lim.connect(an); an.connect(mute); mute.connect(ac.destination); lim.connect(mon); mon.connect(ac.destination);
       const buf = new Float32Array(an.fftSize), g = canvas.getContext('2d');
       label.textContent = builtin ? '● iPad microphone (plug in the iRig)' : '● ' + name;
       label.style.color = builtin ? '#E0A040' : '#A9BC5A';
       let raf = 0, loudSince = 0;
+      Input.feedback = false;
       const draw = () => {
         an.getFloatTimeDomainData(buf);
         const W = canvas.width, H = canvas.height;
@@ -72,22 +77,31 @@
         rms = Math.sqrt(rms / W);
         const db = 20 * Math.log10(rms || 1e-9);
         levelEl.textContent = rms ? Math.round(db) + ' dB' : '— dB';
-        // feedback guard: a roar that stays near full scale halves the guitar volume and mutes it for a moment
-        if (rms > 0.45) { if (!loudSince) loudSince = performance.now(); } else loudSince = 0;
-        if (loudSince && performance.now() - loudSince > 350 && Input.monitor && !builtin) {
+        // feedback guard. The iRig 2 shares the iPad's headphone jack for input and output, so the guitar we
+        // send back can leak into the input and run away as a roar. A real guitar decays; a loop holds the raw
+        // input loud. If the raw input stays above -14 dB for 0.4 s while we monitor, monitoring goes off.
+        raw.getFloatTimeDomainData(rbuf);
+        let rr = 0; for (let i = 0; i < rbuf.length; i += 4) rr += rbuf[i] * rbuf[i];
+        rr = Math.sqrt(rr / (rbuf.length / 4));
+        if (rr > 0.2 && Input.monitor && !builtin) { if (!loudSince) loudSince = performance.now(); } else loudSince = 0;
+        if (loudSince && performance.now() - loudSince > 400) {
           loudSince = 0;
-          Input.setGain(Math.max(0.25, Input.gain / 2));
-          mon.gain.setValueAtTime(0, ac.currentTime); mon.gain.setTargetAtTime(1, ac.currentTime + 0.6, 0.1);
-          label.textContent = '● Too loud: guitar volume lowered (check the iRig gain)'; label.style.color = '#E0A040';
-          if (Input.onGain) Input.onGain(Input.gain);
+          Input.setMonitor(false);
+          Input.feedback = true;
+          label.textContent = '● Feedback: headphone sound turned off. Lower the iPad volume or iRig gain, then Hear: ON'; label.style.color = '#E0A040';
+          if (Input.onFeedback) Input.onFeedback();
         }
         if (ac.state !== 'running') ac.resume().catch(() => {});
         raf = requestAnimationFrame(draw);
       };
       draw();
-      st = { stop: () => { cancelAnimationFrame(raf); try { src.disconnect(); mono.disconnect(); hp.disconnect(); vol.disconnect(); pre.disconnect(); lim.disconnect(); mon.disconnect(); } catch (e) {} stream.getTracks().forEach((t) => t.stop()); }, mon, vol, builtin };
+      st = { stop: () => { cancelAnimationFrame(raf); try { src.disconnect(); mono.disconnect(); hp.disconnect(); vol.disconnect(); pre.disconnect(); lim.disconnect(); mon.disconnect(); raw.disconnect(); } catch (e) {} stream.getTracks().forEach((t) => t.stop()); }, mon, vol, builtin };
     },
-    setMonitor(on) { Input.monitor = on; if (st && st.mon) st.mon.gain.value = on && !st.builtin ? 1 : 0; },
+    onFeedback: null,
+    setMonitor(on) {
+      Input.monitor = on;
+      if (st && st.mon) { const ac = JBAudio.ctx(); st.mon.gain.cancelScheduledValues(ac.currentTime); st.mon.gain.setValueAtTime(st.mon.gain.value, ac.currentTime); if (on && !st.builtin) st.mon.gain.setTargetAtTime(1, ac.currentTime, 0.3); else st.mon.gain.setValueAtTime(0, ac.currentTime); }
+    },
     stop() { if (st && st.stop) st.stop(); st = null; }
   };
   window.JBInput = Input;
