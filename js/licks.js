@@ -297,7 +297,7 @@
     for (let k = 0; k <= nb; k++) {
       const b = startB + k, xx = x(b);
       if (D.mod(b, bpb) === 0) {
-        sv.push(`<line x1="${xx}" y1="${T0 - 32}" x2="${xx}" y2="${YB}" class="bar"/>`);
+        sv.push(`<line x1="${xx}" y1="${T0 - 2}" x2="${xx}" y2="${YB}" class="bar"/>`);
         if (k < nb) h += `<span class="t-barno" style="left:${xx + 4}px;top:${T0 - 46}px">${b < 0 ? 'pickup' : 'bar ' + (b / bpb + 1)}</span>`;
       } else if (k < nb) sv.push(`<line x1="${xx}" y1="${T0 - 8}" x2="${xx}" y2="${T0 + 5 * SG}" class="beat"/>`);
     }
