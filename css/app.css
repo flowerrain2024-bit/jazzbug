@@ -42,6 +42,13 @@ h1, h2, h3 { font-weight: 400; margin: 0; }
 .key-btn[disabled] { opacity: .45; cursor: default; }
 .rule-double { border-top: 3px solid var(--ink); border-bottom: 1px solid var(--ink); height: 4px; margin: 8px 0 20px; }
 main { flex: 1; outline: none; }
+/* lick page: the window does not scroll; the upper part scrolls on its own, the controls stay at the bottom */
+body:has(.lick) { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+body:has(.lick) main { min-height: 0; display: flex; flex-direction: column; }
+body:has(.lick) .foot { margin-top: 8px; padding-top: 6px; }
+.lick { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lk-main { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
+.lick .lk-bottom { flex: none; border-top: 1px solid var(--rule); padding-top: 10px; }
 .foot { display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid var(--rule); padding-top: 10px; margin-top: 24px; font-size: 12px; color: var(--ink2); }
 .flag { font-family: Oswald, sans-serif; letter-spacing: .12em; text-transform: uppercase; }
 .flag.ok { color: var(--ok); }
@@ -209,8 +216,8 @@ select.key-btn { appearance: none; -webkit-appearance: none; padding-right: 28px
 .g-deg { position: absolute; top: 20px; transform: translateX(-50%); min-width: 24px; height: 22px; padding: 0 3px; line-height: 18px; text-align: center; border-radius: 12px; border: 1px dashed var(--blue); font-weight: 700; font-size: 12px; color: var(--blue); background: var(--paper); }
 .g-deg.ct { border: 2px solid var(--ink); color: var(--ink); }
 .g-deg.sk { box-shadow: 0 0 0 2px var(--red); }
-.g-gtbar { position: absolute; top: 2px; font-family: Caveat, cursive; font-weight: 700; font-size: 20px; color: var(--ink2); white-space: nowrap; }
-.g-hit { position: absolute; top: 22px; transform: translateX(-50%); padding: 0 7px; height: 24px; line-height: 24px; background: var(--red); color: #F3E9D2; font-family: Oswald, sans-serif; font-size: 12px; letter-spacing: .06em; border-radius: 3px; white-space: nowrap; z-index: 1; }
+.g-gtbar { position: absolute; top: 0; height: 22px; line-height: 22px; font-family: Caveat, cursive; font-weight: 700; font-size: 19px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.g-hit { position: absolute; top: 25px; transform: translateX(-50%); padding: 0 7px; height: 22px; line-height: 22px; background: var(--red); color: #F3E9D2; font-family: Oswald, sans-serif; font-size: 12px; letter-spacing: .06em; border-radius: 3px; white-space: nowrap; z-index: 1; }
 .g-theory { display: grid; margin-top: 4px; }
 .g-theory p { margin: 0; padding: 2px 14px 0 10px; border-left: 2px solid var(--ink); font-size: 12.5px; line-height: 1.38; }
 .g-theory b { font-family: Oswald, sans-serif; font-weight: 600; letter-spacing: .08em; font-size: 11px; color: var(--blue); }

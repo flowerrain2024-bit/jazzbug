@@ -104,7 +104,7 @@
     const pos = list.indexOf(lick);
     const prev = list[(pos - 1 + list.length) % list.length], next = list[(pos + 1) % list.length];
     root.innerHTML = `
-      <section class="lk-head">
+      <div class="lk-main"><section class="lk-head">
         <div style="min-width: 0">
           <div class="lk-kicker"><span class="sw" style="background:${fam.color}"></span><span>${esc(fam.name)} · ${esc(D.STRUCTURES[lick.structure])} · ${esc(lick.variant)}</span><span class="dim">· Level ${D.LEVEL_DOTS[lick.level]} ${lick.level}</span></div>
           <h1 class="lk-title">${esc(D.title(lick))}</h1>
@@ -148,7 +148,7 @@
           </div>
         </div>
       </div>
-      <div class="lk-bottom">
+      </div><div class="lk-bottom">
         <div class="lk-controls">
           <footer class="transport-row">
             <div role="group" aria-label="Transport" class="row" style="gap: 6px">
@@ -486,7 +486,7 @@
     let h = '';
     $('#gRows').style.width = geo.W + 'px';
     if (ui.g.deg) {
-      h += `<div class="g-row" style="height: 50px"><span class="g-lab" style="top: 20px">DEG</span>`;
+      h += `<div class="g-row" style="height: 54px"><span class="g-lab" style="top: 20px">DEG</span>`;
       segs.forEach((s) => { const a = Math.max(s.a, geo.startB), b = Math.min(s.b, geo.endB); if (b > a) h += `<span class="g-seg ${s.heard ? 'heard' : ''}" style="left:${x(a)}px;width:${x(b) - x(a)}px">${esc(s.heard ? s.note : (ui.heard ? 'heard as ' : 'written ') + s.name)}</span>`; });
       let lastX = -99, low = false;
       degs.forEach((d, i) => {
@@ -498,18 +498,30 @@
       h += `</div>`;
     }
     if (ui.g.guide) {
-      h += `<div class="g-row" style="height: 46px"><span class="g-lab" style="top: 8px">GT</span>`;
+      // line 1: each chord's guide tones, kept inside the chord's own width; line 2: skeleton notes that hit one
+      h += `<div class="g-row" style="height: 50px"><span class="g-lab" style="top: 4px">GT</span>`;
       v.chords.forEach((c) => {
-        const r = D.rootOf(c[0]), q = D.quality(c[0]);
-        h += `<span class="g-gtbar" style="left:${x(Math.max(c[1], geo.startB)) + 4}px">${esc(c[0])}: ${D.GUIDE[q].map((i) => D.spell(r + i, cur.keyPc)).join(' · ')}</span>`;
+        const a = Math.max(c[1], geo.startB), b = Math.min(c[1] + c[2], geo.endB);
+        if (b - a < 0.01) return;                                   // chord not on the tab
+        const r = D.rootOf(c[0]), q = D.quality(c[0]), w = x(b) - x(a) - 8;
+        const tones = D.GUIDE[q].map((i) => D.spell(r + i, cur.keyPc)).join(' · ');
+        const txt = w > 12 * (c[0].length + tones.length) * 0.62 ? `${esc(c[0])}: ${tones}` : tones;   // narrow chord: tones only
+        h += `<span class="g-gtbar" style="left:${x(a) + 4}px;max-width:${Math.max(w, 30)}px">${txt}</span>`;
       });
-      g.skel.forEach((i) => { if (degs[i].guide) h += `<span class="g-hit" style="left:${x(v.notes[i][1])}px">${D.spell(v.notes[i][0], cur.keyPc)} = ${degs[i].t}</span>`; });
+      let lastHit = -999;
+      g.skel.forEach((i) => {
+        if (!degs[i].guide) return;
+        const hx = x(v.notes[i][1]);
+        if (hx - lastHit < 64) return;                              // no two red tags on top of each other
+        lastHit = hx;
+        h += `<span class="g-hit" style="left:${hx}px">${D.spell(v.notes[i][0], cur.keyPc)} = ${degs[i].t}</span>`;
+      });
       h += `</div>`;
     }
     $('#gRows').innerHTML = h;
     let th = '';
     if (ui.g.theory) {
-      const cols = v.chords.map((c, ci) => theory(c, ci, degs));
+      const cols = v.chords.map((c, ci) => theory(c, ci, degs)).filter((t, ci) => Math.min(v.chords[ci][1] + v.chords[ci][2], geo.endB) - Math.max(v.chords[ci][1], geo.startB) > 0.01);
       th = `<div class="g-theory" style="grid-template-columns: repeat(${cols.length}, minmax(0, 1fr))">${cols.map((t) => `<p><b>${esc(t.h)}</b> ${esc(t.t)}</p>`).join('')}</div>`;
     }
     if (ui.contour && g.contour) th = `<div class="g-contour pencil">Contour: ${esc(g.contour)}</div>` + th;
