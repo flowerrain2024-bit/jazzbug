@@ -211,7 +211,7 @@
           <div class="tempo">
             <div><div class="bpm"><span id="bpm"></span> <small>BPM</small></div><div class="dim small">${esc(t.style)}</div></div>
             <div class="col"><input type="range" id="tempoR" min="40" max="320" step="1" aria-label="Tempo">
-            <div class="row" style="gap: 4px"><button class="key-btn small" data-tempo="-5">−5</button><button class="key-btn small" data-tempo="5">+5</button><button class="key-btn small" data-tempo="orig">Style</button></div></div>
+            <div class="row" style="gap: 4px"><button class="key-btn small" data-tempo="-5">−5</button><button class="key-btn small" data-tempo="5">+5</button><button class="key-btn small" data-tempo="orig" id="tempoReset" title="Back to the usual tempo for ${esc(t.style)}">↺ ${TEMPO[t.style] || 140}</button></div></div>
           </div>
           <div role="group" aria-label="Tracks" class="tracks"><span class="label">Trio</span>
             ${['piano', 'bass', 'drums'].map((k) => `<div class="mix"><button class="track" data-track="${k}" aria-label="${k} on or off"><span class="led"></span>${k}</button><input type="range" class="vol" data-vol="${k}" min="0" max="1" step="0.02" value="${JBPlayer.vol[k]}" aria-label="${k} volume"></div>`).join('')}
@@ -369,6 +369,7 @@
     $('#tCount').classList.toggle('down', st.countIn); $('#tCount').classList.toggle('on', st.countIn);
     document.querySelectorAll('.tune .track').forEach((b) => b.classList.toggle('on', JBPlayer.tracks[b.dataset.track]));
     $('#bpm').textContent = st.tempo; $('#tempoR').value = st.tempo;
+    $('#tempoReset').disabled = st.tempo === (TEMPO[st.t.style] || 140);
     if (!st.intro) $('#chorusN').textContent = st.chorus;
     $('#monBtn').textContent = 'Hear: ' + (JBInput.monitor ? 'ON' : 'OFF');
     $('#inBtn').textContent = JBInput.on ? 'Stop input' : 'Listen';
