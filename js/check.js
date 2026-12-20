@@ -2,7 +2,7 @@
 // Each test writes a one-line result into `results`; "Copy report" collects them for Claude.
 (function () {
   'use strict';
-  const BUILD = '0.0.5'; // keep in step with sw.js VERSION
+  const BUILD = '0.0.6'; // keep in step with sw.js VERSION
   const results = {};
   let ctx = null;            // shared AudioContext (created on first tap — iOS rule)
   let stopFns = [];          // cleanup when leaving the page
@@ -198,6 +198,7 @@
   let input = null;
   // Chosen input device ('' = auto: prefer anything that is not the iPad's own microphone, e.g. the iRig 2 / headset input).
   let inputId = '';
+  let goodId = ''; // the input on which Listen last heard the guitar; Record uses it too
   const BUILTIN = /^(ipad|iphone)\b|built-?in|内建|内置|default/i;
   const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
   const audioC = (base, id) => { const a = Object.assign({}, base); if (id) a.deviceId = { exact: id }; return { audio: Object.keys(a).length ? a : true }; };
@@ -206,9 +207,12 @@
   }
   // Opens the input; in auto mode, switches away from the built-in mic when another input is listed.
   async function openInput(base) {
-    let stream = await navigator.mediaDevices.getUserMedia(audioC(base, inputId));
+    const want = inputId || goodId;
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia(audioC(base, want)); }
+    catch (e) { if (!want || inputId) throw e; goodId = ''; stream = await navigator.mediaDevices.getUserMedia(audioC(base, '')); }
     const list = await audioInputs(); // labels are only filled in after permission
-    let picked = inputId;
+    let picked = want;
     if (!inputId) {
       const cur = stream.getAudioTracks()[0];
       const curId = cur.getSettings ? cur.getSettings().deviceId : '';
@@ -237,7 +241,7 @@
       { name: 'raw', a: RAW },
       { name: 'default', a: {} }
     ];
-    let mode = 0, stream, src, an, mute, buf, label, ac, inputs = [];
+    let mode = 0, stream, src, an, mute, buf, label, ac, inputs = [], devId = '';
     async function open(m) {
       try { const r = await openInput(MODES[m].a); stream = r.stream; inputs = r.list; }
       catch (e) {
@@ -259,7 +263,8 @@
       src.connect(an); an.connect(mute); mute.connect(ac.destination);
       buf = new Float32Array(an.fftSize);
       const st = track.getSettings ? track.getSettings() : {};
-      diag = 'input "' + label + '" · mode ' + MODES[m].name + ' · track ' + track.readyState + (track.muted ? ' (muted)' : '') + ' · audio engine ' + ac.state + ' @' + ac.sampleRate + ' Hz' + (st.sampleRate ? ' · track ' + st.sampleRate + ' Hz' : '') + '\ninputs Safari can see: ' + seen(inputs);
+      devId = st.deviceId || '';
+      diag ='input "' + label + '" · mode ' + MODES[m].name + ' · track ' + track.readyState + (track.muted ? ' (muted)' : '') + ' · audio engine ' + ac.state + ' @' + ac.sampleRate + ' Hz' + (st.sampleRate ? ' · track ' + st.sampleRate + ' Hz' : '') + '\ninputs Safari can see: ' + seen(inputs);
       return true;
     }
     function close() { try { src.disconnect(); an.disconnect(); mute.disconnect(); } catch (e) {} if (stream) stream.getTracks().forEach((t) => t.stop()); }
@@ -302,6 +307,7 @@
     function report() {
       const heard = Object.keys(notes);
       const state = peakDb > -45 && heard.length ? 'ok' : 'bad';
+      if (state === 'ok' && devId) goodId = devId;
       const onlyBuiltin = inputs.length && inputs.every((d) => BUILTIN.test(d.label || ''));
       const why = !everNonZero ? ' — no data reached the page at all (Safari audio path problem, not the guitar)'
         : state === 'ok' ? ''
@@ -333,22 +339,49 @@
   async function startRec() {
     if (rec) return;
     if (!window.MediaRecorder) { say('rec', 'This browser cannot record. iPadOS 14.3+ Safari can.'); setStamp('rec', 'bad', 'NO RECORDER'); record('rec', 'MediaRecorder missing', 'bad'); return; }
+    if (input) input.stop(); // one input user at a time
+    rec = { stop: () => {} }; // guard against double taps
+    audio();
     let stream;
     try { stream = (await openInput(RAW)).stream; }
-    catch (e) { say('rec', 'No access to the input: ' + e.message); setStamp('rec', 'bad', 'NO ACCESS'); return; }
+    catch (e) { rec = null; say('rec', 'No access to the input: ' + e.message); setStamp('rec', 'bad', 'NO ACCESS'); return; }
+    const track = stream.getAudioTracks()[0];
+    const label = track.label || 'unnamed input';
+    // Record through the same Web Audio path that Listen proved works (iPad Safari's MediaRecorder can
+    // otherwise fall back to the built-in mic). Fresh engine after the mic opens, as in Listen.
+    if (ctx) { try { await ctx.close(); } catch (e) {} ctx = null; }
+    const ac = audio(); try { await ac.resume(); } catch (e) {}
+    const src = ac.createMediaStreamSource(stream);
+    const an = ac.createAnalyser(); an.fftSize = 2048;
+    const mute = ac.createGain(); mute.gain.value = 0;
+    src.connect(an); an.connect(mute); mute.connect(ac.destination);
+    let recStream = stream, via = 'direct';
+    if (ac.createMediaStreamDestination) { const dest = ac.createMediaStreamDestination(); src.connect(dest); recStream = dest.stream; via = 'audio engine'; }
     const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
-    const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+    let mr;
+    try { mr = new MediaRecorder(recStream, type ? { mimeType: type } : undefined); }
+    catch (e) { mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined); via = 'direct'; }
     const chunks = []; const t0 = performance.now();
+    const buf = new Float32Array(an.fftSize); let peak = -200, raf = 0;
+    const meter = () => {
+      an.getFloatTimeDomainData(buf);
+      let r = 0; for (let i = 0; i < buf.length; i++) r += buf[i] * buf[i]; r = Math.sqrt(r / buf.length);
+      const db = 20 * Math.log10(r || 1e-10); peak = Math.max(peak, db);
+      say('rec', 'Recording from "' + label + '" (' + via + ')… level ' + (r ? db.toFixed(0) + ' dB' : 'no data') + '. Play, then tap Stop.');
+      raf = requestAnimationFrame(meter);
+    };
     mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     mr.onstop = () => {
+      cancelAnimationFrame(raf);
+      try { src.disconnect(); an.disconnect(); mute.disconnect(); } catch (e) {}
       stream.getTracks().forEach((t) => t.stop());
       const blob = new Blob(chunks, { type: mr.mimeType || type || 'audio/mp4' });
       const secs = (performance.now() - t0) / 1000;
       lastTake = blob;
       const a = $('#take'); if (a) { a.src = URL.createObjectURL(blob); a.hidden = false; }
       const btn = $('#b-rec-save'); if (btn) btn.disabled = false;
-      const line = secs.toFixed(1) + ' s recorded as ' + (blob.type || 'unknown') + ', ' + (blob.size / 1024).toFixed(0) + ' KB';
-      const state = blob.size > 2000 ? 'ok' : 'bad';
+      const line = secs.toFixed(1) + ' s recorded from "' + label + '" via ' + via + ' as ' + (blob.type || 'unknown') + ', ' + (blob.size / 1024).toFixed(0) + ' KB, loudest ' + peak.toFixed(0) + ' dB' + (BUILTIN.test(label) ? ' — this is the iPad microphone: run Listen first so Record can use the iRig' : '');
+      const state = blob.size > 2000 && !BUILTIN.test(label) ? 'ok' : 'bad';
       say('rec', line + '\nPlay it back above. Then Save to Files.'); setStamp('rec', state, state === 'ok' ? 'RECORDED' : 'EMPTY'); record('rec', line, state);
       rec = null;
     };
@@ -356,7 +389,7 @@
     const cap = setTimeout(() => mr.state === 'recording' && mr.stop(), 30000);
     rec = { stop: () => { clearTimeout(cap); if (mr.state === 'recording') mr.stop(); } };
     stopFns.push(() => rec && rec.stop());
-    say('rec', 'Recording… play something, then tap Stop.'); setStamp('rec', 'wait', 'RECORDING');
+    setStamp('rec', 'wait', 'RECORDING'); meter();
   }
   async function saveTake() {
     if (!lastTake) return;
