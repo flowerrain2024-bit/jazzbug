@@ -176,6 +176,7 @@ select.key-btn { appearance: none; -webkit-appearance: none; padding-right: 28px
 .tab-letters { position: absolute; left: 6px; font-family: Oswald, sans-serif; font-size: 13px; line-height: 38px; letter-spacing: .1em; color: var(--ink2); }
 .t-note { position: absolute; transform: translate(-50%, -50%); min-width: 18px; text-align: center; padding: 0 2px; background: var(--paper2); border: 2px solid transparent; border-radius: 6px; font-family: 'Courier Prime', monospace; font-weight: 700; font-size: 19px; line-height: 18px; z-index: 2; }
 .t-note.sk { color: var(--red); border-color: var(--red); }
+.t-note.small { font-size: 14px; line-height: 14px; min-width: 12px; padding: 0 1px; border-width: 1.5px; }
 .t-note.now { background: var(--red); color: #F3E9D2; }
 .t-count { position: absolute; transform: translateX(-50%); font-family: 'Courier Prime', monospace; font-weight: 700; font-size: 14px; color: var(--ink); }
 .t-count.and { font-weight: 400; color: var(--ink2); font-size: 12px; }

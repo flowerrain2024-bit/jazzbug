@@ -98,7 +98,7 @@
     cur = { lick, keyPc: p.key != null ? p.key : orig, tempo: p.tempo || Math.min(lick.tempo, 120), strokes: [] };
     try { cur.strokes = (await JBStore.get('notes', 'lick:' + id)) || []; } catch (e) {}
     try { const mix = await JBStore.get('settings', 'mix'); if (mix) Object.assign(JBPlayer.vol, mix); } catch (e) {}
-    try { const ig = await JBStore.get('settings', 'inGain'); if (ig) JBInput.gain = ig; } catch (e) {}
+    try { const ig = await JBStore.get('settings', 'inGain2'); if (ig) JBInput.gain = ig; } catch (e) {}
     const fam = D.FAMILIES[lick.family];
     const list = data.licks.filter((l) => l.structure === lick.structure);
     const pos = list.indexOf(lick);
@@ -167,7 +167,7 @@
             <div style="flex: none; width: 190px"><div class="in-k">INPUT · iRIG 2</div><div class="in-s" id="inLabel">Off</div></div>
             <canvas id="inWave" width="800" height="44" aria-label="Live input waveform"></canvas>
             <span class="mono" id="inLevel" style="width: 64px">— dB</span>
-            <label class="in-vol"><span>Guitar <b id="inGainV">×${JBInput.gain.toFixed(1)}</b></span><input type="range" id="inGain" min="0.5" max="8" step="0.1" value="${JBInput.gain}" aria-label="Guitar input volume"></label>
+            <label class="in-vol"><span>Guitar <b id="inGainV">×${JBInput.gain.toFixed(1)}</b></span><input type="range" id="inGain" min="0.25" max="4" step="0.05" value="${JBInput.gain}" aria-label="Guitar input volume"></label>
             <button class="key-btn small dark" id="inBtn">Listen</button>
             <button class="key-btn small dark" id="monBtn">Hear: ON</button>
           </section>
@@ -183,7 +183,7 @@
   // and rhythm stems under the strings show note values. Beats with fast notes get wider so fret numbers
   // never collide; when the line no longer fits the panel scrolls sideways.
   let geo = null;
-  const MINGAP = 34, MINBEAT = 46;
+  const MINGAP = 30, MAXBEAT = 220;
   const T0 = 120, SG = 22;                       // first string y, string gap
   const YB = T0 + 5 * SG + 26;                    // stems hang from the fret numbers down to the beams here
   const TAB_H = YB + 22;
@@ -207,34 +207,18 @@
     const lc = v.chords[v.chords.length - 1];
     if (lc && lc[1] + lc[2] < endB) v.chords[v.chords.length - 1] = [lc[0], lc[1], endB - lc[1]];
     // ---- spacing ----
-    // Break points are every beat line and every note. Each stretch between two break points is
-    // proportional to its length in beats, but never narrower than half a fret number's room on each
-    // side of a note. So beats stay on their grid lines while fast runs open up only where they are.
-    const pts = [];
-    for (let k = 0; k <= nb; k++) pts.push({ p: startB + k, note: false });
-    v.notes.forEach((n) => pts.push({ p: n[1], note: true }));
-    pts.sort((a, b) => a.p - b.p || (b.note - a.note));
-    const bp = [];
-    pts.forEach((q) => { const last = bp[bp.length - 1]; if (last && Math.abs(last.p - q.p) < 1e-6) last.note = last.note || q.note; else bp.push({ p: q.p, note: q.note }); });
-    const segs = bp.slice(1).map((q, i) => ({ len: q.p - bp[i].p, min: (bp[i].note ? MINGAP / 2 : 0) + (q.note ? MINGAP / 2 : 0) }));
-    const total = (base) => segs.reduce((s, g) => s + Math.max(g.len * base, g.min), 0);
+    // Strictly in time: every beat has the same width, so half a beat of rest takes half a beat's room
+    // and the eye can read the rhythm from the spacing. The width is what the closest pair of notes
+    // needs (capped); very fast notes that still do not fit are drawn with a smaller number.
+    let minGap = 1;
+    for (let i = 0; i + 1 < N; i++) minGap = Math.min(minGap, Math.max(0.05, v.notes[i + 1][1] - v.notes[i][1]));
     const scroller = $('#tabScroll');
     const L = 52, R = 18;
     const avail = Math.max(300, scroller.clientWidth - L - R);
-    let base;
-    if (total(MINBEAT) >= avail) base = MINBEAT;
-    else { let lo = MINBEAT, hi = avail; for (let it = 0; it < 30; it++) { const mid = (lo + hi) / 2; if (total(mid) > avail) hi = mid; else lo = mid; } base = lo; }
-    const BX = [L];
-    segs.forEach((g, i) => BX.push(BX[i] + Math.max(g.len * base, g.min)));
-    const W = BX[BX.length - 1] + R;
-    const x = (b) => {
-      if (b <= bp[0].p) return BX[0] + (b - bp[0].p) * base;
-      const n = bp.length - 1;
-      if (b >= bp[n].p) return BX[n] + (b - bp[n].p) * base;
-      let lo = 0, hi = n;
-      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (bp[m].p <= b) lo = m; else hi = m; }
-      return BX[lo] + (b - bp[lo].p) / (bp[hi].p - bp[lo].p) * (BX[hi] - BX[lo]);
-    };
+    const base = Math.max(avail / nb, Math.min(MAXBEAT, MINGAP / minGap));
+    const W = L + nb * base + R;
+    const x = (b) => L + (b - startB) * base;
+    const tight = MINGAP / base;   // notes closer than this many beats get the small number
     geo = { x, startB, endB, W, bpb, cw: scroller.clientWidth };
     const tab = $('#tabIn');
     tab.style.width = W + 'px'; tab.style.height = TAB_H + 'px';
@@ -273,7 +257,8 @@
     v.notes.forEach((n, i) => {
       const [s, f] = v.gtr[i];
       const sk = ui.skel && g.skel.includes(i);
-      h += `<span class="t-note ${sk ? 'sk' : ''}" data-i="${i}" style="left:${x(n[1])}px;top:${T0 + (s - 1) * SG}px">${f}</span>`;
+      const close = (i > 0 && n[1] - v.notes[i - 1][1] < tight - 1e-6) || (i + 1 < N && v.notes[i + 1][1] - n[1] < tight - 1e-6);
+      h += `<span class="t-note ${sk ? 'sk' : ''} ${close ? 'small' : ''}" data-i="${i}" style="left:${x(n[1])}px;top:${T0 + (s - 1) * SG}px">${f}</span>`;
     });
     // ---- rhythm ----
     sv.push(rhythm(v, startB, nb, x, bpb));
@@ -612,11 +597,12 @@
       syncTransport();
     });
     root.addEventListener('input', (e) => {
-      if (e.target.id === 'inGain') { JBInput.setGain(+e.target.value); $('#inGainV').textContent = '×' + (+e.target.value).toFixed(1); JBStore.put('settings', 'inGain', JBInput.gain).catch(() => {}); return; }
+      if (e.target.id === 'inGain') { JBInput.setGain(+e.target.value); $('#inGainV').textContent = '×' + (+e.target.value).toFixed(1); JBStore.put('settings', 'inGain2', JBInput.gain).catch(() => {}); return; }
       const r = e.target.closest('[data-vol]'); if (!r) return;
       JBPlayer.setVol(r.dataset.vol, +r.value);
       JBStore.put('settings', 'mix', JBPlayer.vol).catch(() => {});
     });
+    JBInput.onGain = (g) => { const r = $('#inGain'); if (r) { r.value = g; $('#inGainV').textContent = '×' + g.toFixed(1); } JBStore.put('settings', 'inGain2', g).catch(() => {}); };
     $('#tempoR').addEventListener('change', (e) => setTempo(+e.target.value));
     $('#tempoR').addEventListener('input', (e) => { $('#bpm').textContent = e.target.value; });
     // pencil

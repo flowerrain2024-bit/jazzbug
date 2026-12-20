@@ -27,7 +27,7 @@
   const Input = {
     get on() { return !!st; },
     monitor: true,
-    gain: 2,
+    gain: 1, onGain: null,
     setGain(v) { Input.gain = v; if (st && st.vol) st.vol.gain.setTargetAtTime(v, JBAudio.ctx().currentTime, 0.02); },
     async start(canvas, label, levelEl) {
       if (st) return;
@@ -44,18 +44,22 @@
       const an = ac.createAnalyser(); an.fftSize = 2048;
       const mute = ac.createGain(); mute.gain.value = 0;
       const mon = ac.createGain();
-      // guitar level: a boost the player sets, then a limiter so loud notes never crack
+      // guitar level: low cut (rumble), the player's volume, then a soft clip so peaks round off.
+      // No compressor: its make-up gain lifts the quiet hum and can start a feedback loop through the iRig.
+      const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 70;
       const vol = ac.createGain(); vol.gain.value = Input.gain;
-      const lim = ac.createDynamicsCompressor();
-      lim.threshold.value = -6; lim.knee.value = 4; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+      const lim = ac.createWaveShaper(); const curve = new Float32Array(1024);
+      for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(2 * x); }   // with the 0.5 in front: gain 1 for normal playing, rounds off above full scale
+      const pre = ac.createGain(); pre.gain.value = 0.5;
+      lim.curve = curve;
       const name = stream.getAudioTracks()[0].label || 'input';
       const builtin = BUILTIN.test(name);
       mon.gain.value = Input.monitor && !builtin ? 1 : 0;
-      mono.connect(an); an.connect(mute); mute.connect(ac.destination); mono.connect(vol); vol.connect(lim); lim.connect(mon); mon.connect(ac.destination);
+      mono.connect(hp); hp.connect(vol); vol.connect(pre); pre.connect(lim); lim.connect(an); an.connect(mute); mute.connect(ac.destination); lim.connect(mon); mon.connect(ac.destination);
       const buf = new Float32Array(an.fftSize), g = canvas.getContext('2d');
       label.textContent = builtin ? '● iPad microphone (plug in the iRig)' : '● ' + name;
       label.style.color = builtin ? '#E0A040' : '#A9BC5A';
-      let raf = 0;
+      let raf = 0, loudSince = 0;
       const draw = () => {
         an.getFloatTimeDomainData(buf);
         const W = canvas.width, H = canvas.height;
@@ -68,11 +72,20 @@
         rms = Math.sqrt(rms / W);
         const db = 20 * Math.log10(rms || 1e-9);
         levelEl.textContent = rms ? Math.round(db) + ' dB' : '— dB';
+        // feedback guard: a roar that stays near full scale halves the guitar volume and mutes it for a moment
+        if (rms > 0.45) { if (!loudSince) loudSince = performance.now(); } else loudSince = 0;
+        if (loudSince && performance.now() - loudSince > 350 && Input.monitor && !builtin) {
+          loudSince = 0;
+          Input.setGain(Math.max(0.25, Input.gain / 2));
+          mon.gain.setValueAtTime(0, ac.currentTime); mon.gain.setTargetAtTime(1, ac.currentTime + 0.6, 0.1);
+          label.textContent = '● Too loud: guitar volume lowered (check the iRig gain)'; label.style.color = '#E0A040';
+          if (Input.onGain) Input.onGain(Input.gain);
+        }
         if (ac.state !== 'running') ac.resume().catch(() => {});
         raf = requestAnimationFrame(draw);
       };
       draw();
-      st = { stop: () => { cancelAnimationFrame(raf); try { src.disconnect(); mono.disconnect(); vol.disconnect(); lim.disconnect(); mon.disconnect(); } catch (e) {} stream.getTracks().forEach((t) => t.stop()); }, mon, vol, builtin };
+      st = { stop: () => { cancelAnimationFrame(raf); try { src.disconnect(); mono.disconnect(); hp.disconnect(); vol.disconnect(); pre.disconnect(); lim.disconnect(); mon.disconnect(); } catch (e) {} stream.getTracks().forEach((t) => t.stop()); }, mon, vol, builtin };
     },
     setMonitor(on) { Input.monitor = on; if (st && st.mon) st.mon.gain.value = on && !st.builtin ? 1 : 0; },
     stop() { if (st && st.stop) st.stop(); st = null; }
