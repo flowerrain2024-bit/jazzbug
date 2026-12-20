@@ -361,3 +361,37 @@ select.key-btn { appearance: none; -webkit-appearance: none; padding-right: 28px
 .chorus { display: flex; flex-direction: column; align-items: center; }
 .chorus b { font-family: 'Abril Fatface', serif; font-weight: 400; font-size: 30px; line-height: 1; color: var(--red); }.sec-l.small-l { font-size: 20px; line-height: 1.2; padding-top: 6px; text-shadow: none; color: var(--blue); font-family: Oswald, sans-serif; letter-spacing: .1em; text-transform: uppercase; }
 .struct-btn b { margin-left: 6px; font-family: 'Libre Baskerville', serif; letter-spacing: 0; text-transform: none; }
+
+/* tune page tabs */
+.tn-tabs { display: flex; border-bottom: 2px solid var(--ink); margin: 0 0 14px; }
+.tn-tabs button { min-height: 44px; padding: 0 20px; margin-bottom: -2px; border: 2px solid transparent; border-bottom: 2px solid var(--ink); border-radius: 6px 6px 0 0; background: var(--paper2); color: var(--ink); font-family: Oswald, sans-serif; text-transform: uppercase; letter-spacing: .14em; font-size: 14px; cursor: pointer; }
+.tn-tabs button.on { background: var(--paper); color: var(--red); border-color: var(--ink); border-bottom-color: var(--paper); }
+.tn-empty { border: 2px dashed var(--ink2); padding: 48px 40px; text-align: center; color: var(--ink2); }
+.tn-empty-h { font-family: 'Abril Fatface', serif; font-size: 38px; color: var(--ink); margin-bottom: 8px; }
+.tn-empty p { max-width: 520px; margin: 0 auto; line-height: 1.6; }
+
+/* master solos */
+.solo-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.solo-name { font-family: 'Abril Fatface', serif; font-size: 32px; line-height: 1; }
+.real-st { margin-left: auto; font-family: Oswald, sans-serif; font-weight: 600; font-size: 12px; letter-spacing: .12em; color: var(--blue); border: 3px double var(--blue); padding: 2px 8px; }
+.solo-tab { background: var(--paper2); border: 2px solid var(--ink); padding: 6px 10px 10px; }
+.srow { position: relative; border-bottom: 1px dashed var(--rule); }
+.srow:last-child { border-bottom: none; }
+.srow.now { background: rgba(179, 38, 30, .05); }
+.srow-c { position: absolute; right: 4px; top: 2px; font-family: Oswald, sans-serif; text-transform: uppercase; letter-spacing: .12em; font-size: 12px; color: var(--red); }
+.ssvg { display: block; width: 100%; height: auto; }
+.ssvg .str { stroke: var(--ink); stroke-width: 1; opacity: .5; }
+.ssvg .bl { stroke: var(--ink); stroke-width: 2.5; }
+.ssvg .tab-l { font-family: Oswald, sans-serif; font-size: 13px; fill: var(--ink2); }
+.ssvg .bn { font-family: 'Courier Prime', monospace; font-size: 12px; fill: var(--ink2); }
+.ssvg .sc { font-family: 'Libre Baskerville', Georgia, serif; font-weight: 700; font-size: 18px; fill: var(--ink); }
+.ssvg .sc.carry { fill: var(--ink2); font-weight: 400; }
+.ssvg .sn { font-family: 'Courier Prime', monospace; font-weight: 700; font-size: 17px; fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--paper2); stroke-width: 4px; stroke-linejoin: round; }
+.ssvg .sn.oct { fill: var(--blue); }
+.ssvg .sn.now { fill: var(--red); font-size: 20px; }
+.ssvg .bar-hit { fill: transparent; cursor: pointer; }
+.ssvg .bar-hit.loop { fill: rgba(38, 66, 124, .12); }
+.solo-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 50px; padding: 6px 12px; text-align: left; border: 2px solid var(--rule); border-radius: 4px; background: transparent; color: var(--ink); cursor: pointer; }
+.solo-pick b { font-size: 15px; }
+.solo-pick span { font-size: 12px; color: var(--ink2); }
+.solo-pick.on { border-color: var(--red); background: var(--paper); }

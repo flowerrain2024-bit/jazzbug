@@ -451,7 +451,9 @@
     if (chords[0][1] > startB) chords[0] = [chords[0][0], startB, chords[0][2] + chords[0][1] - startB];
     const P = { chords, startB, endB, bpb, style, tempo: opts.tempo, head: !!opts.head, marks: opts.marks, seed: 12345 + Math.floor(Math.random() * 1e6) };
     const gst = { bass: null, voice: null, skipDown: false };
-    const guitar = v.notes.map((n) => ({ b: warp(n[1]) - startB, k: 'g', m: n[0], d: n[2] }));
+    // transcribed notes: only a straight eighth upbeat is swung; triplets and sixteenths stay where they were written
+    const gw = (p) => { const b = Math.floor(p + 1e-9), f = p - b; return Math.abs(f - 0.5) < 0.02 ? b + sw : p; };
+    const guitar = v.notes.map((n) => ({ b: gw(n[1]) - startB, k: 'g', m: n[0], d: n[2] }));
     const passEvents = (n) => buildPass(P, n, gst).concat(guitar).sort((a, b) => a.b - b.b);
 
     // mixer
