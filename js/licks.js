@@ -98,7 +98,7 @@
     cur = { lick, keyPc: p.key != null ? p.key : orig, tempo: p.tempo || Math.min(lick.tempo, 120), strokes: [] };
     try { cur.strokes = (await JBStore.get('notes', 'lick:' + id)) || []; } catch (e) {}
     try { const mix = await JBStore.get('settings', 'mix2'); if (mix) Object.assign(JBPlayer.vol, mix); } catch (e) {}
-    try { const ig = await JBStore.get('settings', 'inGain2'); if (ig) JBInput.gain = ig; } catch (e) {}
+    try { const ig = await JBStore.get('settings', 'inGain2'); if (ig) JBInput.gain = Math.min(5, ig); } catch (e) {}
     const fam = D.FAMILIES[lick.family];
     const list = data.licks.filter((l) => l.structure === lick.structure);
     const pos = list.indexOf(lick);
@@ -117,33 +117,35 @@
             <a class="key-btn small" href="#/lick/${encodeURIComponent(next.id)}" aria-label="Next lick">▶</a>
             <a class="key-btn small" href="#/licks">Shelf</a>
           </div>
-          <span class="label">Stamp your progress</span>
+
           <div class="row" style="gap: 8px" id="stamps"></div>
         </div>
       </section>
       <section class="lk-tab" id="tab" aria-label="Tab with analysis"><div class="tab-scroll" id="tabScroll"><div class="tab-in" id="tabIn"></div><canvas id="ink" class="ink"></canvas></div><div class="countdown" id="cd"></div><div class="draw-flag" id="drawFlag"></div></section>
       <section class="lk-gram" aria-label="Grammar">
-        <div class="gram-bar"><span class="label">Grammar · show / hide</span><span id="gToggles"></span><span class="divider"></span><span class="label">Degrees vs</span><span id="degModes"></span></div>
+
         <div class="g-scroll" id="gScroll"><div id="gRows"></div></div>
         <div id="gTheory"></div>
       </section>
-      <div class="lk-layers">
-        <span class="label">Layers</span>
-        <button class="chip red-line" id="lSkel">Skeleton · red pencil</button>
-        <button class="chip blue-line" id="lCells">Cells · blue pencil</button>
+      <div class="lk-tools">
+        <span class="label">Show</span><span id="gToggles" class="row" style="gap: 6px"></span><span class="divider"></span>
+        <button class="chip red-line" id="lSkel">Skeleton · red</button>
+        <button class="chip blue-line" id="lCells">Cells · blue</button>
         <button class="chip" id="lContour">Contour</button>
-        <span class="divider"></span><span class="label">Rhythm</span>
-        <button class="chip small" id="rxSimple" title="Loose timing read on plain 16ths and triplets, the way a transcriber writes it">As written</button>
-        <button class="chip small" id="rxExact" title="Every onset where the recording has it, tuplets included">Exact</button>
-        <span id="layerInfo" class="pencil" style="font-size: 19px"></span>
+        <span class="divider"></span><span class="label">Degrees vs</span><span id="degModes" class="row" style="gap: 6px"></span>
         <span style="flex: 1"></span>
-        <div role="toolbar" aria-label="My notes" class="row" style="gap: 6px">
+        <div role="toolbar" aria-label="My notes" class="row" style="gap: 8px">
           <span class="label">My notes</span>
-          <button class="icon-btn" id="pen" aria-label="Pencil"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/></svg></button>
-          ${[['#55504A', 'Graphite pencil'], ['#B3261E', 'Red pencil'], ['#26427C', 'Blue pencil']].map(([c, n]) => `<button class="ink-dot" data-ink="${c}" aria-label="${n}"><span style="background:${c}"></span></button>`).join('')}
-          <button class="icon-btn" id="eraser" aria-label="Eraser"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8 20h12"/><path d="M3 15l9-9 6 6-7 7H7z"/></svg></button>
-          <button class="key-btn small" id="clearInk">Clear</button>
-          <button class="key-btn small" id="hideInk">Hide notes</button>
+          <div class="tg">
+            <button class="icon-btn" id="pen" aria-label="Pencil"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/></svg><span class="pen-dot" id="penDot"></span></button>
+            <button class="caret" data-menu="penMenu" aria-label="Pencil colour" aria-haspopup="true">▾</button>
+            <div class="tool-menu" id="penMenu" role="menu">${[['#55504A', 'Graphite'], ['#B3261E', 'Red'], ['#26427C', 'Blue']].map(([c, n]) => `<button class="ink-dot" data-ink="${c}" role="menuitem" aria-label="${n} pencil"><span style="background:${c}"></span></button>`).join('')}</div>
+          </div>
+          <div class="tg">
+            <button class="icon-btn" id="eraser" aria-label="Eraser"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8 20h12"/><path d="M3 15l9-9 6 6-7 7H7z"/></svg></button>
+            <button class="caret" data-menu="eraseMenu" aria-label="More note options" aria-haspopup="true">▾</button>
+            <div class="tool-menu col" id="eraseMenu" role="menu"><button class="menu-item" id="hideInk" role="menuitem">Hide notes</button><button class="menu-item danger" id="clearInk" role="menuitem">Clear all notes</button></div>
+          </div>
         </div>
       </div>
       <div class="lk-bottom">
@@ -170,7 +172,7 @@
             <div style="flex: none; width: 190px"><div class="in-k">INPUT · iRIG 2</div><div class="in-s" id="inLabel">Off</div></div>
             <canvas id="inWave" width="800" height="44" aria-label="Live input waveform"></canvas>
             <span class="mono" id="inLevel" style="width: 64px">— dB</span>
-            <label class="in-vol"><span>Guitar <b id="inGainV">×${JBInput.gain.toFixed(1)}</b></span><input type="range" id="inGain" min="0.25" max="8" step="0.05" value="${JBInput.gain}" aria-label="Guitar input volume"></label>
+            <label class="in-vol"><span>Guitar <b id="inGainV">×${JBInput.gain.toFixed(1)}</b></span><input type="range" id="inGain" min="0.25" max="5" step="0.05" value="${JBInput.gain}" aria-label="Guitar input volume"></label>
             <button class="key-btn small dark" id="inBtn">Listen</button>
             <button class="key-btn small dark" id="monBtn">Hear: ON</button>
           </section>
@@ -321,7 +323,7 @@
     drawGrammar();
     drawCof();
     sizeInk();
-    $('#layerInfo').textContent = ui.contour ? 'Contour: ' + g.contour : '';
+
     // filling the grammar rows can make the page scroll and the panel narrower: fit again once
     if (Math.abs(scroller.clientWidth - geo.cw) > 1 && !layout.again) { layout.again = true; layout(); layout.again = false; }
   }
@@ -484,19 +486,19 @@
     let h = '';
     $('#gRows').style.width = geo.W + 'px';
     if (ui.g.deg) {
-      h += `<div class="g-row" style="height: 58px"><span class="g-lab" style="top: 22px">DEG</span>`;
+      h += `<div class="g-row" style="height: 50px"><span class="g-lab" style="top: 20px">DEG</span>`;
       segs.forEach((s) => { const a = Math.max(s.a, geo.startB), b = Math.min(s.b, geo.endB); if (b > a) h += `<span class="g-seg ${s.heard ? 'heard' : ''}" style="left:${x(a)}px;width:${x(b) - x(a)}px">${esc(s.heard ? s.note : (ui.heard ? 'heard as ' : 'written ') + s.name)}</span>`; });
       let lastX = -99, low = false;
       degs.forEach((d, i) => {
         const nx = x(v.notes[i][1]);
         low = nx - lastX < 26 ? !low : false; // stagger crowded degrees on two lines
         lastX = nx;
-        h += `<span class="g-deg ${d.ct ? 'ct' : ''} ${g.skel.includes(i) ? 'sk' : ''}" style="left:${nx}px;top:${low ? 33 : 19}px">${d.t}</span>`;
+        h += `<span class="g-deg ${d.ct ? 'ct' : ''} ${g.skel.includes(i) ? 'sk' : ''}" style="left:${nx}px;top:${low ? 28 : 17}px">${d.t}</span>`;
       });
       h += `</div>`;
     }
     if (ui.g.guide) {
-      h += `<div class="g-row" style="height: 54px"><span class="g-lab" style="top: 8px">GT</span>`;
+      h += `<div class="g-row" style="height: 46px"><span class="g-lab" style="top: 8px">GT</span>`;
       v.chords.forEach((c) => {
         const r = D.rootOf(c[0]), q = D.quality(c[0]);
         h += `<span class="g-gtbar" style="left:${x(Math.max(c[1], geo.startB)) + 4}px">${esc(c[0])}: ${D.GUIDE[q].map((i) => D.spell(r + i, cur.keyPc)).join(' · ')}</span>`;
@@ -510,6 +512,7 @@
       const cols = v.chords.map((c, ci) => theory(c, ci, degs));
       th = `<div class="g-theory" style="grid-template-columns: repeat(${cols.length}, minmax(0, 1fr))">${cols.map((t) => `<p><b>${esc(t.h)}</b> ${esc(t.t)}</p>`).join('')}</div>`;
     }
+    if (ui.contour && g.contour) th = `<div class="g-contour pencil">Contour: ${esc(g.contour)}</div>` + th;
     $('#gTheory').innerHTML = th;
   }
 
@@ -594,10 +597,10 @@
     $('#tCount').classList.toggle('down', ui.countIn); $('#tCount').classList.toggle('on', ui.countIn);
     document.querySelectorAll('.track').forEach((b) => { const on2 = JBPlayer.tracks[b.dataset.track]; b.classList.toggle('on', on2); });
     ['lSkel', 'lCells', 'lContour'].forEach((id, i) => $('#' + id).classList.toggle('on', [ui.skel, ui.cells, ui.contour][i]));
-    $('#rxSimple').classList.toggle('on', !ui.exact); $('#rxExact').classList.toggle('on', ui.exact);
     $('#pen').classList.toggle('on', ui.tool === 'pen'); $('#eraser').classList.toggle('on', ui.tool === 'eraser');
     document.querySelectorAll('.ink-dot').forEach((b) => b.classList.toggle('on', b.dataset.ink === ui.ink));
     $('#hideInk').textContent = ui.notesOn ? 'Hide notes' : 'Show notes';
+    $('#penDot').style.background = ui.ink;
     $('#monBtn').textContent = 'Hear: ' + (JBInput.monitor ? 'ON' : 'OFF');
     $('#inBtn').textContent = JBInput.on ? 'Stop input' : 'Listen';
   }
@@ -617,7 +620,11 @@
     };
     JBPlayer.onStop = () => { if ($('#tPlay')) syncTransport(); };
     root.addEventListener('click', (e) => {
-      const t = e.target.closest('button, a'); if (!t) return;
+      const t = e.target.closest('button, a');
+      const menuWas = t && t.dataset.menu ? $('#' + t.dataset.menu).classList.contains('open') : false;
+      document.querySelectorAll('.tool-menu.open').forEach((m) => m.classList.remove('open'));   // any tap closes an open menu
+      if (!t) return;
+      if (t.dataset.menu) { if (!menuWas) $('#' + t.dataset.menu).classList.add('open'); return; }
       const id = t.id;
       if (t.dataset.stamp) { const n = +t.dataset.stamp; saveProg(cur.lick.id, { level: prog(cur.lick.id).level === n ? n - 1 : n }); drawStamps(); }
       else if (id === 'like') { saveProg(cur.lick.id, { like: !prog(cur.lick.id).like }); drawStamps(); }
@@ -634,7 +641,6 @@
       else if (id === 'tCount') ui.countIn = !ui.countIn;
       else if (id === 'lSkel') { ui.skel = !ui.skel; layout(); }
       else if (id === 'lCells') { ui.cells = !ui.cells; layout(); }
-      else if (id === 'rxSimple' || id === 'rxExact') { ui.exact = id === 'rxExact'; layout(); }
       else if (id === 'lContour') { ui.contour = !ui.contour; layout(); }
       else if (id === 'pen') { ui.tool = ui.tool === 'pen' ? 'none' : 'pen'; sizeInk(); }
       else if (id === 'eraser') { ui.tool = ui.tool === 'eraser' ? 'none' : 'eraser'; sizeInk(); }
