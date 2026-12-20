@@ -128,7 +128,14 @@
     licks() {
       if (!licksP) licksP = getJSON('data/licks.json').then((d) => {
         const lv = { beginner: 0, intermediate: 1, advanced: 2 };
-        d.licks.sort((a, b) => STRUCT_ORDER.indexOf(a.structure) - STRUCT_ORDER.indexOf(b.structure) || lv[a.level] - lv[b.level] || a.tempo - b.tempo);
+        // rhythm clarity: notes on beats and &s count fully, 16ths and 8th triplets half, other tuplets not at all.
+        // Within each structure the plainest lines come first, so practice starts with clean 8th-note vocabulary.
+        const near = (f, d) => Math.abs(f * d - Math.round(f * d)) < 0.04;
+        d.licks.forEach((l) => {
+          l.clarity = l.notes.reduce((s, n) => { const f = n[1] - Math.floor(n[1]); return s + (near(f, 2) ? 1 : near(f, 4) || near(f, 3) ? 0.5 : 0); }, 0) / l.notes.length;
+        });
+        const band = (l) => Math.round(l.clarity * 10);   // steps of 10%, then easier and slower first
+        d.licks.sort((a, b) => STRUCT_ORDER.indexOf(a.structure) - STRUCT_ORDER.indexOf(b.structure) || band(b) - band(a) || lv[a.level] - lv[b.level] || a.tempo - b.tempo);
         d.byId = {}; d.licks.forEach((l) => { d.byId[l.id] = l; l.keyName = FLAT[rootOf(l.key)]; });
         return d;
       });
