@@ -97,6 +97,7 @@
     const orig = D.rootOf(lick.key);
     cur = { lick, keyPc: p.key != null ? p.key : orig, tempo: p.tempo || Math.min(lick.tempo, 120), strokes: [] };
     try { cur.strokes = (await JBStore.get('notes', 'lick:' + id)) || []; } catch (e) {}
+    try { const mix = await JBStore.get('settings', 'mix'); if (mix) Object.assign(JBPlayer.vol, mix); } catch (e) {}
     const fam = D.FAMILIES[lick.family];
     const list = data.licks.filter((l) => l.structure === lick.structure);
     const pos = list.indexOf(lick);
@@ -119,10 +120,11 @@
           <div class="row" style="gap: 8px" id="stamps"></div>
         </div>
       </section>
-      <section class="lk-tab" id="tab" aria-label="Tab with analysis"><div class="tab-in" id="tabIn"></div><canvas id="ink" class="ink"></canvas></section>
+      <section class="lk-tab" id="tab" aria-label="Tab with analysis"><div class="tab-scroll" id="tabScroll"><div class="tab-in" id="tabIn"></div><canvas id="ink" class="ink"></canvas></div><div class="countdown" id="cd"></div></section>
       <section class="lk-gram" aria-label="Grammar">
         <div class="gram-bar"><span class="label">Grammar · show / hide</span><span id="gToggles"></span><span class="divider"></span><span class="label">Degrees vs</span><span id="degModes"></span></div>
-        <div id="gRows"></div>
+        <div class="g-scroll" id="gScroll"><div id="gRows"></div></div>
+        <div id="gTheory"></div>
       </section>
       <div class="lk-layers">
         <span class="label">Layers</span>
@@ -158,7 +160,7 @@
               <div class="row" style="gap: 4px"><button class="key-btn small" data-tempo="-5">−5</button><button class="key-btn small" data-tempo="5">+5</button><button class="key-btn small" data-tempo="orig">Orig</button></div></div>
             </div>
             <div role="group" aria-label="Tracks" class="tracks"><span class="label">Tracks</span>
-              ${['guitar', 'piano', 'bass', 'drums'].map((t) => `<button class="track" data-track="${t}"><span class="led"></span>${t}</button>`).join('')}
+              ${['guitar', 'piano', 'bass', 'drums'].map((t) => `<div class="mix"><button class="track" data-track="${t}" aria-label="${t} on or off"><span class="led"></span>${t}</button><input type="range" class="vol" data-vol="${t}" min="0" max="1" step="0.02" value="${JBPlayer.vol[t]}" aria-label="${t} volume"></div>`).join('')}
             </div>
           </footer>
           <section class="input-strip" aria-label="Guitar input">
@@ -176,56 +178,225 @@
   }
 
   // ---------- drawing ----------
+  // The tab is drawn on a beat grid: every bar and beat has a line, each chord shades the beats it lasts,
+  // and rhythm stems under the strings show note values. Beats with fast notes get wider so fret numbers
+  // never collide; when the line no longer fits the panel scrolls sideways.
   let geo = null;
+  const MINGAP = 34, MINBEAT = 46;
+  const T0 = 100, SG = 22;                       // first string y, string gap
+  const RS = T0 + 5 * SG + 12, STEM = 28;         // rhythm stems: top, length
+  const TAB_H = RS + STEM + 44;
+  function beatDiv(fr) {
+    for (const d of [1, 2, 4, 3, 6, 8, 5, 7]) if (fr.every((f) => Math.abs(f * d - Math.round(f * d)) < 0.04)) return d;
+    return 4;
+  }
+
   function layout() {
     const { lick } = cur;
     cur.v = D.view(lick, cur.keyPc);
-    const v = cur.v, bpb = lick.beatsPerBar;
-    const first = Math.min(...v.notes.map((n) => n[1]));
+    const v = cur.v, bpb = lick.beatsPerBar, g = lick.grammar;
+    const N = v.notes.length;
+    const first = v.notes[0][1];
     const barStart = Math.floor(first / bpb) * bpb;
-    // a pickup is drawn from just before its first note, not from the start of its (mostly empty) bar
-    const startB = first < 0 ? Math.max(barStart, Math.floor(first * 2) / 2 - 0.5) : barStart;
-    const endN = Math.max(...v.notes.map((n) => n[1] + n[2]), ...v.chords.map((c) => c[1] + c[2]));
+    const startB = first < 0 ? Math.floor(first + 1e-6) : barStart;   // a pickup starts at its first note's beat
+    const endN = Math.max(...v.notes.map((n) => n[1] + Math.min(n[2], 2)), ...v.chords.map((c) => c[1] + c[2]));
     const endB = Math.max(barStart + bpb, Math.ceil((endN - 0.05) / bpb) * bpb);
+    const nb = endB - startB;
+    // the last chord holds to the end of its bar (the lick stops, the tune's harmony does not)
+    const lc = v.chords[v.chords.length - 1];
+    if (lc && lc[1] + lc[2] < endB) v.chords[v.chords.length - 1] = [lc[0], lc[1], endB - lc[1]];
+    // ---- spacing ----
+    // Break points are every beat line and every note. Each stretch between two break points is
+    // proportional to its length in beats, but never narrower than half a fret number's room on each
+    // side of a note. So beats stay on their grid lines while fast runs open up only where they are.
+    const pts = [];
+    for (let k = 0; k <= nb; k++) pts.push({ p: startB + k, note: false });
+    v.notes.forEach((n) => pts.push({ p: n[1], note: true }));
+    pts.sort((a, b) => a.p - b.p || (b.note - a.note));
+    const bp = [];
+    pts.forEach((q) => { const last = bp[bp.length - 1]; if (last && Math.abs(last.p - q.p) < 1e-6) last.note = last.note || q.note; else bp.push({ p: q.p, note: q.note }); });
+    const segs = bp.slice(1).map((q, i) => ({ len: q.p - bp[i].p, min: (bp[i].note ? MINGAP / 2 : 0) + (q.note ? MINGAP / 2 : 0) }));
+    const total = (base) => segs.reduce((s, g) => s + Math.max(g.len * base, g.min), 0);
+    const scroller = $('#tabScroll');
+    const L = 52, R = 18;
+    const avail = Math.max(300, scroller.clientWidth - L - R);
+    let base;
+    if (total(MINBEAT) >= avail) base = MINBEAT;
+    else { let lo = MINBEAT, hi = avail; for (let it = 0; it < 30; it++) { const mid = (lo + hi) / 2; if (total(mid) > avail) hi = mid; else lo = mid; } base = lo; }
+    const BX = [L];
+    segs.forEach((g, i) => BX.push(BX[i] + Math.max(g.len * base, g.min)));
+    const W = BX[BX.length - 1] + R;
+    const x = (b) => {
+      if (b <= bp[0].p) return BX[0] + (b - bp[0].p) * base;
+      const n = bp.length - 1;
+      if (b >= bp[n].p) return BX[n] + (b - bp[n].p) * base;
+      let lo = 0, hi = n;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (bp[m].p <= b) lo = m; else hi = m; }
+      return BX[lo] + (b - bp[lo].p) / (bp[hi].p - bp[lo].p) * (BX[hi] - BX[lo]);
+    };
+    geo = { x, startB, endB, W, bpb, cw: scroller.clientWidth };
     const tab = $('#tabIn');
-    const W = tab.clientWidth, L = 34;
-    const x = (b) => L + 12 + (b - startB) / (endB - startB) * (W - L - 24);
-    geo = { x, startB, endB, W, bpb };
-    const minGap = Math.min(...v.notes.slice(1).map((n, i) => x(n[1]) - x(v.notes[i][1])));
-    const small = minGap < 24;
-    const T0 = 92, SG = 24;
-    const g = lick.grammar;
+    tab.style.width = W + 'px'; tab.style.height = TAB_H + 'px';
+    const sv = [];   // svg pieces (grid, stems, beams)
     let h = '';
-    v.chords.forEach((c) => { h += `<span class="t-chord" style="left:${x(Math.max(c[1], startB)) - 4}px">${esc(c[0])}</span>`; });
-    if (ui.cells) g.cells.forEach(([a, b, dev]) => {
-      const l = x(v.notes[a][1]) - 10, w = x(v.notes[b][1]) - x(v.notes[a][1]) + 20;
-      h += `<div class="bracket" style="left:${l}px;width:${w}px"></div><div class="bracket-t" style="left:${l}px;width:${w}px">${esc(dev)}</div>`;
+    // ---- chord regions ----
+    const chords = v.chords.filter((c) => c[1] + c[2] > startB && c[1] < endB);
+    chords.forEach((c, ci) => {
+      const a = x(Math.max(c[1], startB)), b = x(Math.min(c[1] + c[2], endB));
+      sv.push(`<rect x="${a}" y="0" width="${b - a}" height="${T0 + 5 * SG + 6}" class="${ci % 2 ? 'cz2' : 'cz1'}"/>`);
+      sv.push(`<line x1="${a}" y1="2" x2="${a}" y2="36" class="cstart"/>`);
+      h += `<span class="t-chord" style="left:${a + 6}px">${esc(c[0])}<small>${c[2] >= bpb ? Math.round(c[2] / bpb * 10) / 10 + (c[2] === bpb ? ' bar' : ' bars') : c[2] + (c[2] === 1 ? ' beat' : ' beats')}</small></span>`;
     });
-    h += `<div class="tab-letters">T<br>A<br>B</div>`;
-    for (let s = 0; s < 6; s++) h += `<div class="string" style="top:${T0 + s * SG}px"></div>`;
-    for (let b = barStart; b <= endB; b += bpb) if (b >= startB) h += `<div class="barline" style="left:${x(b) - 1}px"></div>`;
-    for (let b = Math.ceil(startB); b < endB; b++) if (D.mod(b, bpb)) h += `<div class="beattick" style="left:${x(b)}px"></div>`;
+    if (!chords.length || chords[0][1] > startB + 1e-6) h += `<span class="t-chord pick" style="left:${x(startB) + 6}px">pickup</span>`;
+    // ---- grid ----
+    for (let s = 0; s < 6; s++) sv.push(`<line x1="${L - 8}" y1="${T0 + s * SG}" x2="${W - R}" y2="${T0 + s * SG}" class="str"/>`);
+    for (let k = 0; k <= nb; k++) {
+      const b = startB + k, xx = x(b);
+      if (D.mod(b, bpb) === 0) {
+        sv.push(`<line x1="${xx}" y1="${T0 - 6}" x2="${xx}" y2="${T0 + 5 * SG + 6}" class="bar"/>`);
+        if (k < nb) h += `<span class="t-barno" style="left:${xx + 4}px;top:${T0 - 20}px">${b < 0 ? 'pickup' : 'bar ' + (b / bpb + 1)}</span>`;
+      } else if (k < nb) sv.push(`<line x1="${xx}" y1="${T0}" x2="${xx}" y2="${T0 + 5 * SG}" class="beat"/>`);
+    }
+    // ---- cells ----
+    if (ui.cells) g.cells.forEach(([a, b, dev]) => {
+      const l = x(v.notes[a][1]) - 12, ww = x(v.notes[b][1]) - x(v.notes[a][1]) + 24;
+      h += `<div class="bracket" style="left:${l}px;width:${ww}px"></div><div class="bracket-t" style="left:${l}px;width:${ww}px">${esc(dev)}</div>`;
+    });
+    h += `<div class="tab-letters" style="top:${T0 - 9}px">T<br>A<br>B</div>`;
+    // ---- contour ----
     if (ui.contour) {
       const ps = v.notes.map((n) => n[0]), lo = Math.min(...ps), hi = Math.max(...ps);
-      const pts = v.notes.map((n) => `${x(n[1]).toFixed(1)},${(T0 + 5 * SG - (n[0] - lo) / Math.max(1, hi - lo) * 5 * SG).toFixed(1)}`).join(' ');
-      h += `<svg class="contour" viewBox="0 0 ${W} 260" preserveAspectRatio="none"><polyline points="${pts}" /></svg>`;
+      sv.push(`<polyline class="contour" points="${v.notes.map((n) => `${x(n[1]).toFixed(1)},${(T0 + 5 * SG - (n[0] - lo) / Math.max(1, hi - lo) * 5 * SG).toFixed(1)}`).join(' ')}"/>`);
     }
+    // ---- fret numbers ----
     v.notes.forEach((n, i) => {
       const [s, f] = v.gtr[i];
-      const top = T0 + (s - 1) * SG;
-      const off = ui.rhythm && Math.abs(n[1] - Math.round(n[1])) > 0.1;
-      h += `<span class="t-note ${small ? 'small' : ''} ${off ? 'off' : ''}" data-i="${i}" style="left:${x(n[1])}px;top:${top}px">${f}</span>`;
-      if (ui.skel && g.skel.includes(i)) h += `<span class="ring" style="left:${x(n[1])}px;top:${top}px"></span>`;
+      const sk = ui.skel && g.skel.includes(i);
+      h += `<span class="t-note ${sk ? 'sk' : ''}" data-i="${i}" style="left:${x(n[1])}px;top:${T0 + (s - 1) * SG}px">${f}</span>`;
     });
-    h += `<div class="playhead" id="ph" style="left:${x(startB)}px; opacity: 0"></div>`;
-    h += `<div class="countdown" id="cd"></div>`;
+    // ---- rhythm ----
+    sv.push(rhythm(v, startB, nb, x, bpb));
+    // ---- count ----
+    if (ui.g.beat) for (let k = 0; k < nb; k++) {
+      const b = startB + k;
+      h += `<span class="t-count" style="left:${x(b)}px;top:${RS + STEM + 20}px">${D.mod(b, bpb) + 1}</span><span class="t-count and" style="left:${x(b + 0.5)}px;top:${RS + STEM + 20}px">&amp;</span>`;
+    }
+    h += `<svg class="tab-svg" width="${W}" height="${TAB_H}" viewBox="0 0 ${W} ${TAB_H}" aria-hidden="true">${sv.join('')}</svg>`;
+    h += `<div class="playhead" id="ph" style="left:${x(startB)}px;top:${T0 - 30}px;height:${RS + STEM - T0 + 36}px;opacity:0"></div>`;
     tab.innerHTML = h;
-    // shown-in key
+    $('#cd').textContent = '';
     $('#shownIn').textContent = cur.keyPc !== D.rootOf(lick.key) ? ', shown in ' + D.spell(cur.keyPc, cur.keyPc) : '';
     drawGrammar();
     drawCof();
     sizeInk();
     $('#layerInfo').textContent = ui.rhythm ? rhythmText() : ui.contour ? 'Contour: ' + g.contour : '';
+    // filling the grammar rows can make the page scroll and the panel narrower: fit again once
+    if (Math.abs(scroller.clientWidth - geo.cw) > 1 && !layout.again) { layout.again = true; layout(); layout.again = false; }
+  }
+
+  // Rhythm under the tab, the way tab books print it: stems, beams within a beat, flags, dots, tuplet numbers, rests.
+  function rhythm(v, startB, nb, x, bpb) {
+    const N = v.notes.length, out = [];
+    const yT = RS, yB = RS + STEM;
+    const rel = v.notes.map((n) => n[1] - startB);
+    const inBeat = Array.from({ length: nb }, () => []);
+    rel.forEach((r, i) => { const k = Math.floor(r + 1e-6); if (k >= 0 && k < nb) inBeat[k].push(i); });
+    let soundTo = -1;            // beat position (relative) the last note still sounds until
+    let covered = -1;            // beats taken by a long note value
+    const restAt = (xx, kind) => {
+      const y = yT + 2;
+      if (kind === 'q') out.push(`<path class="rest" d="M${xx - 2} ${y} l5 6 l-5 6 l5 6 m-1 0 c-5 -3 -6 4 -1 6"/>`);
+      else {
+        const hooks = kind === '16' ? 2 : 1;
+        let d = `M${xx + 4} ${y + 4} L${xx - 1} ${y + 22}`;
+        for (let j = 0; j < hooks; j++) d += ` M${xx - 3 - j * 2} ${y + 5 + j * 7} q3 3 ${7 - j} ${-1 + 0}`;
+        out.push(`<path class="rest" d="${d}"/>`);
+        for (let j = 0; j < hooks; j++) out.push(`<circle class="restdot" cx="${xx - 3 - j * 2}" cy="${y + 5 + j * 7}" r="2"/>`);
+      }
+    };
+    for (let k = 0; k < nb; k++) {
+      const ids = inBeat[k];
+      if (!ids.length) {
+        if (k > covered && soundTo < k + 0.5) restAt(x(startB + k + 0.5), 'q');
+        continue;
+      }
+      const fr = ids.map((i) => rel[i] - k);
+      const d = beatDiv(fr);
+      const us = fr.map((f) => Math.round(f * d));
+      const ends = ids.map((i, j) => {
+        if (j + 1 < ids.length) return us[j + 1];
+        const nxt = i + 1 < N ? rel[i + 1] : rel[i] + v.notes[i][2];
+        const len = Math.min(nxt - rel[i], Math.max(v.notes[i][2], 1 / d));
+        return Math.min(d, us[j] + Math.max(1, Math.round(len * d)));
+      });
+      // rest before the first note of the beat
+      if (us[0] > 0 && soundTo < k + 0.05) restAt(x(startB + k + us[0] / d / 2), us[0] / d <= 0.25 + 1e-6 ? '16' : '8');
+      const tuplet = [3, 5, 6, 7].includes(d);
+      const lv = ids.map((_, j) => {
+        const du = ends[j] - us[j];
+        if (du >= d) return 0;
+        if (tuplet) { const base = d === 3 ? 1 : 2; return du === 1 ? base : Math.max(1, base - 1); }
+        const val = du / d;
+        return val >= 0.5 ? 1 : val >= 0.25 ? 2 : 3;
+      });
+      const dots = ids.map((_, j) => !tuplet && [0.75, 0.375].some((q) => Math.abs((ends[j] - us[j]) / d - q) < 1e-6));
+      // a lone note on the beat that lasts: quarter, half, dotted half or whole
+      if (ids.length === 1 && us[0] === 0 && lv[0] === 0) {
+        const i = ids[0], nxt = i + 1 < N ? rel[i + 1] : rel[i] + v.notes[i][2];
+        let beats = Math.max(1, Math.min(Math.floor(nxt - rel[i] + 0.05), Math.round(v.notes[i][2] + 0.25), bpb - D.mod(startB + k, bpb)));
+        beats = Math.min(beats, 4);
+        const xx = x(startB + rel[i]);
+        if (beats < 4) out.push(`<line class="stem" x1="${xx}" y1="${yT}" x2="${xx}" y2="${yB}"/>`);
+        if (beats >= 2) out.push(`<circle class="hollow" cx="${xx}" cy="${beats >= 4 ? yT + 6 : yB}" r="3.6"/>`);
+        if (beats === 3) out.push(`<circle class="restdot" cx="${xx + 8}" cy="${yB - 2}" r="1.8"/>`);
+        covered = k + beats - 1;
+        soundTo = rel[i] + v.notes[i][2];
+        continue;
+      }
+      const xs = ids.map((i) => x(startB + rel[i]));
+      xs.forEach((xx, j) => {
+        out.push(`<line class="stem" x1="${xx}" y1="${yT}" x2="${xx}" y2="${yB}"/>`);
+        if (dots[j]) out.push(`<circle class="restdot" cx="${xx + 6}" cy="${yB - 3}" r="1.8"/>`);
+      });
+      // beam groups: runs of notes with at least one beam, broken by rests inside the beat
+      let run = [];
+      const flush = () => {
+        if (run.length === 1) {
+          const j = run[0];
+          for (let l = 0; l < lv[j]; l++) out.push(`<path class="flag" d="M${xs[j]} ${yB - l * 6} l9 -8"/>`);
+        } else if (run.length > 1) {
+          for (let l = 1; l <= 3; l++) {
+            const yy = yB - (l - 1) * 6;
+            for (let r = 0; r < run.length; r++) {
+              const j = run[r];
+              if (lv[j] < l) continue;
+              const nj = run[r + 1];
+              if (nj !== undefined && lv[nj] >= l) out.push(`<line class="beam" x1="${xs[j]}" y1="${yy}" x2="${xs[nj]}" y2="${yy}"/>`);
+              else if (l > 1 && !(r > 0 && lv[run[r - 1]] >= l)) {
+                const dir = nj !== undefined ? 1 : -1;
+                out.push(`<line class="beam" x1="${xs[j]}" y1="${yy}" x2="${xs[j] + dir * 10}" y2="${yy}"/>`);
+              }
+            }
+          }
+        }
+        run = [];
+      };
+      ids.forEach((_, j) => {
+        if (j > 0 && ends[j - 1] < us[j]) {   // a rest inside the beat
+          flush();
+          restAt((xs[j - 1] + xs[j]) / 2, (us[j] - ends[j - 1]) / d <= 0.25 + 1e-6 ? '16' : '8');
+        }
+        if (lv[j] > 0) run.push(j); else flush();
+      });
+      flush();
+      if (ends[ends.length - 1] < d) restAt((xs[xs.length - 1] + x(startB + k + 1)) / 2, (d - ends[ends.length - 1]) / d <= 0.25 + 1e-6 ? '16' : '8');
+      if (tuplet) out.push(`<text class="tup" x="${(xs[0] + xs[xs.length - 1]) / 2}" y="${yB + 13}">${d}</text>`);
+      const li = ids[ids.length - 1];
+      soundTo = rel[li] + v.notes[li][2];
+      if (ends[ends.length - 1] < d && soundTo > k + 1) soundTo = k + 1;   // a short last note leaves a rest
+      covered = k;
+    }
+    return out.join('');
   }
 
   function beatName(p, bpb) {
@@ -278,11 +449,7 @@
       .map(([k, n]) => `<button class="chip small blue ${ui.heard === k ? 'on' : ''}" data-heard="${k}">${n}</button>`).join('');
     const segs = heardChords(), degs = degreesFor(segs);
     let h = '';
-    if (ui.g.beat) {
-      h += `<div class="g-row" style="height: 26px"><span class="g-lab">BEAT</span>`;
-      v.notes.forEach((n) => { const [t, strong] = beatName(n[1], bpb); h += `<span class="g-beat ${strong ? 'strong' : ''}" style="left:${x(n[1])}px">${t}</span>`; });
-      h += `</div>`;
-    }
+    $('#gRows').style.width = geo.W + 'px';
     if (ui.g.deg) {
       h += `<div class="g-row" style="height: 58px"><span class="g-lab" style="top: 22px">DEG</span>`;
       segs.forEach((s) => { const a = Math.max(s.a, geo.startB), b = Math.min(s.b, geo.endB); if (b > a) h += `<span class="g-seg ${s.heard ? 'heard' : ''}" style="left:${x(a)}px;width:${x(b) - x(a)}px">${esc(s.heard ? s.note : (ui.heard ? 'heard as ' : 'written ') + s.name)}</span>`; });
@@ -304,11 +471,13 @@
       g.skel.forEach((i) => { if (degs[i].guide) h += `<span class="g-hit" style="left:${x(v.notes[i][1])}px">${D.spell(v.notes[i][0], cur.keyPc)} = ${degs[i].t}</span>`; });
       h += `</div>`;
     }
+    $('#gRows').innerHTML = h;
+    let th = '';
     if (ui.g.theory) {
       const cols = v.chords.map((c, ci) => theory(c, ci, degs));
-      h += `<div class="g-theory" style="grid-template-columns: repeat(${cols.length}, minmax(0, 1fr))">${cols.map((t) => `<p><b>${esc(t.h)}</b> ${esc(t.t)}</p>`).join('')}</div>`;
+      th = `<div class="g-theory" style="grid-template-columns: repeat(${cols.length}, minmax(0, 1fr))">${cols.map((t) => `<p><b>${esc(t.h)}</b> ${esc(t.t)}</p>`).join('')}</div>`;
     }
-    $('#gRows').innerHTML = h;
+    $('#gTheory').innerHTML = th;
   }
 
   const ORD = (s) => ({ '1': 'root', '3': '3rd', '♭3': '♭3rd', '5': '5th', '♭7': '♭7th', '7': '7th', '9': '9th', '♭9': '♭9', '♯9': '♯9', '11': '11th', '♯11': '♯11', '13': '13th', '♭13': '♭13', '6': '6th', '♭5': '♭5' }[s] || s);
@@ -343,10 +512,10 @@
 
   // ---------- notes (pencil) ----------
   function sizeInk() {
-    const tab = $('#tab'), cv = $('#ink');
+    const cv = $('#ink');
     const dpr = window.devicePixelRatio || 1;
-    cv.width = tab.clientWidth * dpr; cv.height = tab.clientHeight * dpr;
-    cv.style.width = tab.clientWidth + 'px'; cv.style.height = tab.clientHeight + 'px';
+    cv.width = geo.W * dpr; cv.height = TAB_H * dpr;
+    cv.style.width = geo.W + 'px'; cv.style.height = TAB_H + 'px';
     cv.classList.toggle('active', ui.tool !== 'none');
     drawInk();
   }
@@ -403,7 +572,9 @@
       const ph = $('#ph'), cd = $('#cd'); if (!ph) return;
       cd.textContent = countdown ? countdown : '';
       if (b == null) { ph.style.opacity = 0; document.querySelectorAll('.t-note.now').forEach((n) => n.classList.remove('now')); return; }
-      ph.style.opacity = 0.85; ph.style.left = geo.x(b) + 'px';
+      const px = geo.x(b), sc = $('#tabScroll');
+      ph.style.opacity = 0.85; ph.style.left = px + 'px';
+      if (sc.scrollWidth > sc.clientWidth + 2 && (px < sc.scrollLeft + 40 || px > sc.scrollLeft + sc.clientWidth - 80)) sc.scrollLeft = px - 120;
       let k = -1; cur.v.notes.forEach((n, i) => { if (n[1] <= b + 0.02) k = i; });
       document.querySelectorAll('.t-note').forEach((n) => n.classList.toggle('now', +n.dataset.i === k && b - cur.v.notes[k][1] < cur.v.notes[k][2] + 0.1));
     };
@@ -414,7 +585,7 @@
       if (t.dataset.stamp) { const n = +t.dataset.stamp; saveProg(cur.lick.id, { level: prog(cur.lick.id).level === n ? n - 1 : n }); drawStamps(); }
       else if (id === 'like') { saveProg(cur.lick.id, { like: !prog(cur.lick.id).like }); drawStamps(); }
       else if (t.dataset.key) { cur.keyPc = +t.dataset.key; saveProg(cur.lick.id, { key: cur.keyPc }); const was = JBPlayer.playing; layout(); if (was) play(); }
-      else if (t.dataset.g) { ui.g[t.dataset.g] = !ui.g[t.dataset.g]; drawGrammar(); }
+      else if (t.dataset.g) { ui.g[t.dataset.g] = !ui.g[t.dataset.g]; if (t.dataset.g === 'beat') layout(); else drawGrammar(); }
       else if (t.dataset.heard) { ui.heard = t.dataset.heard === 'true'; drawGrammar(); }
       else if (t.dataset.track) { JBPlayer.setTrack(t.dataset.track, !JBPlayer.tracks[t.dataset.track]); }
       else if (t.dataset.tempo) { setTempo(t.dataset.tempo === 'orig' ? cur.lick.tempo : cur.tempo + +t.dataset.tempo); }
@@ -435,6 +606,11 @@
       else if (id === 'inBtn') { if (JBInput.on) JBInput.stop(); else JBInput.start($('#inWave'), $('#inLabel'), $('#inLevel')).then(syncTransport); if (!JBInput.on) $('#inLabel').textContent = 'Off'; }
       else if (id === 'monBtn') JBInput.setMonitor(!JBInput.monitor);
       syncTransport();
+    });
+    root.addEventListener('input', (e) => {
+      const r = e.target.closest('[data-vol]'); if (!r) return;
+      JBPlayer.setVol(r.dataset.vol, +r.value);
+      JBStore.put('settings', 'mix', JBPlayer.vol).catch(() => {});
     });
     $('#tempoR').addEventListener('change', (e) => setTempo(+e.target.value));
     $('#tempoR').addEventListener('input', (e) => { $('#bpm').textContent = e.target.value; });
@@ -460,14 +636,22 @@
     const end = () => { if (stroke) { stroke = null; saveInk(); } };
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
     window.addEventListener('resize', onResize);
+    // the page scrollbar can appear after the first layout and narrow the panel: lay out again when it does
+    if (window.ResizeObserver) { ro = new ResizeObserver(() => { const s = $('#tabScroll'); if (s && geo && Math.abs(s.clientWidth - geo.cw) > 1) layout(); }); ro.observe($('#tabScroll')); }
+    // the grammar rows follow the tab when it scrolls sideways
+    const ts = $('#tabScroll'), gs = $('#gScroll');
+    ts.addEventListener('scroll', () => { if (gs.scrollLeft !== ts.scrollLeft) gs.scrollLeft = ts.scrollLeft; }, { passive: true });
+    gs.addEventListener('scroll', () => { if (ts.scrollLeft !== gs.scrollLeft) ts.scrollLeft = gs.scrollLeft; }, { passive: true });
     syncTransport();
   }
+  let ro = null;
   function onResize() { if (cur && $('#tabIn')) layout(); }
 
   function leave() {
     if (window.JBPlayer) JBPlayer.stop();
     if (window.JBInput) JBInput.stop();
     window.removeEventListener('resize', onResize);
+    if (ro) { ro.disconnect(); ro = null; }
     if (window.JBPlayer) { JBPlayer.onBeat = null; JBPlayer.onStop = null; }
   }
 

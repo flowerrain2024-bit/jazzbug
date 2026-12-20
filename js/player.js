@@ -24,11 +24,17 @@
     const sr = ac.sampleRate, secs = kind === 'bass' ? 1.6 : 2.2;
     const len = Math.floor(sr * secs), N = Math.max(2, Math.round(sr / hz(midi)));
     const buf = ac.createBuffer(1, len, sr), y = buf.getChannelData(0);
-    // excitation: soft noise burst (darker for bass), slightly low-passed for a warm archtop attack
+    // excitation: a finger-like pluck shape (triangle, plucked near the neck) with a little dark noise,
+    // smoothed so the attack is round, like a clean archtop on the neck pickup
     let prev = 0;
-    const bright = kind === 'bass' ? 0.25 : 0.55;
-    for (let i = 0; i < N; i++) { const r = Math.random() * 2 - 1; prev = prev + bright * (r - prev); y[i] = prev; }
-    const damp = kind === 'bass' ? 0.996 : midi > 76 ? 0.994 : 0.997;
+    const bright = kind === 'bass' ? 0.25 : 0.3, P = Math.max(1, Math.round(N * (kind === 'bass' ? 0.3 : 0.22)));
+    for (let i = 0; i < N; i++) {
+      const tri = i < P ? i / P : (N - i) / (N - P);
+      const r = (Math.random() * 2 - 1) * (kind === 'bass' ? 0.5 : 0.18);
+      prev = prev + bright * (tri - 0.5 + r - prev); y[i] = prev;
+    }
+    for (let pass = 0; pass < 2; pass++) for (let i = 1; i < N - 1; i++) y[i] = (y[i - 1] + 2 * y[i] + y[i + 1]) / 4;
+    const damp = kind === 'bass' ? 0.996 : midi > 76 ? 0.993 : 0.996;
     for (let i = N; i < len; i++) y[i] = damp * 0.5 * (y[i - N] + y[i - N - 1 < 0 ? 0 : i - N - 1]);
     let mx = 0; for (let i = 0; i < len; i++) mx = Math.max(mx, Math.abs(y[i]));
     if (mx) for (let i = 0; i < len; i++) y[i] /= mx;
@@ -46,9 +52,10 @@
   // ---- voices ----
   function playPluck(ac, out, midi, t, dur, vel, kind) {
     const s = ac.createBufferSource(); s.buffer = pluck(ac, midi, kind);
-    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = kind === 'bass' ? 900 : 3200;
+    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = kind === 'bass' ? 700 : 2100; f.Q.value = 0.5;
     const g = ac.createGain();
-    g.gain.setValueAtTime(vel, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vel, t + 0.006);
     g.gain.setValueAtTime(vel, t + Math.max(0.03, dur));
     g.gain.exponentialRampToValueAtTime(0.0008, t + Math.max(0.03, dur) + 0.12);
     s.connect(f).connect(g).connect(out);
@@ -121,7 +128,11 @@
       Player.tracks[name] = on;
       if (Player.gains[name]) Player.gains[name].gain.setTargetAtTime(on ? Player.vol[name] : 0, Audio.ctx().currentTime, 0.02);
     },
-    vol: { guitar: 0.55, piano: 0.22, bass: 0.6, drums: 0.35 },
+    vol: { guitar: 0.4, piano: 0.3, bass: 0.3, drums: 0.3 },
+    setVol(name, v) {
+      Player.vol[name] = v;
+      if (Player.gains[name] && Player.tracks[name]) Player.gains[name].gain.setTargetAtTime(v, Audio.ctx().currentTime, 0.02);
+    },
     // lick view: {notes, chords}; opts: {tempo, loop, countIn, feel, bpb}
     play(v, opts) {
       Player.stop();
