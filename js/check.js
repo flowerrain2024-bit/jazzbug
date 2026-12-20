@@ -36,7 +36,7 @@
     return `
     <div class="check-head">
       <div><div class="kicker">Phase 0 · foundation</div><h1>Device check</h1></div>
-      <p class="pencil" style="max-width: 460px; margin: 0">Run each test with headphones on and the iRig 2 plugged in. When you're done, tap Copy report and paste it to Claude.</p>
+      <p class="pencil" style="max-width: 460px; margin: 0">Run each test with headphones on and the iRig 2 plugged in. When you're done, tap Save report to Files and put it in iCloud Drive › Jazzbug.</p>
     </div>
     <div class="grid">
       ${card('device', 1, 'This device', 'Screen, storage space and whether Jazzbug is installed on the Home Screen.', '<div class="row"><button class="key-btn" id="b-device">Read device</button><button class="key-btn" id="b-persist">Keep my data</button></div>')}
@@ -46,7 +46,7 @@
       ${card('rec', 5, 'Record a take', 'Records your guitar for up to 30 seconds, plays it back, and saves it to Files (choose iCloud Drive › Jazzbug › 录音).', '<div class="row"><button class="key-btn red" id="b-rec">● Record</button><button class="key-btn" id="b-rec-stop">■ Stop</button><button class="key-btn" id="b-rec-save" disabled>Save to Files</button></div><audio id="take" controls hidden></audio>')}
       ${card('data', 6, 'Backup & private bundle', 'Saves a test practice mark, backs it up to Files, restores it, and imports a big file the way the private bundle (Real Book pages, melodies) will come from iCloud Drive.', '<div class="row"><button class="key-btn" id="b-mark">Save test mark</button><button class="key-btn" id="b-backup">Back up</button><label class="key-btn" for="f-restore">Restore…</label><label class="key-btn" for="f-bundle">Import bundle…</label></div><input type="file" id="f-restore" accept=".json,application/json"><input type="file" id="f-bundle">')}
     </div>
-    <div class="row report"><button class="key-btn red" id="b-report">Copy report</button><span class="pencil" id="reportMsg"></span></div>`;
+    <div class="row report"><button class="key-btn red" id="b-report-save">Save report to Files</button><button class="key-btn" id="b-report">Copy report</button><span class="pencil" id="reportMsg"></span></div>`;
   }
 
   // ---------- 1. device ----------
@@ -333,10 +333,17 @@
   }
 
   // ---------- report ----------
-  async function copyReport() {
+  function reportText() {
     const head = 'Jazzbug device check ' + new Date().toISOString() + '\n' + navigator.userAgent + '\n';
     const body = Object.keys(results).map((k) => k + ': ' + results[k]).join('\n') || '(no tests run yet)';
-    const text = head + body;
+    return head + body;
+  }
+  async function saveReport() {
+    const how = await saveFile(new Blob([reportText()], { type: 'text/plain' }), 'jazzbug-report-' + stamp() + '.txt');
+    $('#reportMsg').textContent = how === 'shared' ? 'Pick Save to Files › iCloud Drive › Jazzbug. Claude can read it from the PC.' : 'Report ' + how + '.';
+  }
+  async function copyReport() {
+    const text = reportText();
     try { await navigator.clipboard.writeText(text); $('#reportMsg').textContent = 'Copied — paste it to Claude.'; }
     catch (e) { say('device', text); $('#reportMsg').textContent = 'Copy blocked: the report is in box 1, select and copy it.'; }
   }
@@ -347,7 +354,7 @@
     on('b-mem', loadMem); on('b-trio', playTrio); on('b-trio-stop', () => trio && trio.stop());
     on('b-in', listen); on('b-in-stop', () => input && input.stop());
     on('b-rec', startRec); on('b-rec-stop', () => rec && rec.stop()); on('b-rec-save', saveTake);
-    on('b-mark', saveMark); on('b-backup', backup); on('b-report', copyReport);
+    on('b-mark', saveMark); on('b-backup', backup); on('b-report', copyReport); on('b-report-save', saveReport);
     $('#f-restore').addEventListener('change', (e) => e.target.files[0] && restore(e.target.files[0]));
     $('#f-bundle').addEventListener('change', (e) => e.target.files[0] && importBundle(e.target.files[0]));
   }
