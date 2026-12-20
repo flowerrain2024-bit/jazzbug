@@ -287,18 +287,75 @@
     $('#keyMenu').innerHTML = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((pc) => `<button class="menu-item ${pc === st.keyPc ? 'on' : ''}" data-key="${pc}">${keyName(pc, st.orig.minor)}${pc === st.orig.pc ? ' <span class="menu-n">orig</span>' : ''}</button>`).join('');
     $('#numBtn').classList.toggle('on', st.numerals); $('#numBtn').setAttribute('aria-pressed', st.numerals);
     document.querySelectorAll('.tn-tabs [data-view]').forEach((b) => { const on = b.dataset.view === st.view; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
-    $('.mix-g').hidden = st.view !== 'solo';
+    $('.mix-g').hidden = st.view === 'chart';
     if (st.view === 'solo') drawSolo();
     else if (st.view === 'melody') drawMelody();
     else { drawChart(); drawSide(); }
     syncTransport();
   }
 
-  // ---------- melody (next step: your Guitar Pro files, Study Guides or the Real Book page, from the private bundle) ----------
-  function drawMelody() {
-    $('#chart').innerHTML = `<div class="tn-empty"><div class="tn-empty-h">Melody</div>
-      <p>The head will appear here in tab, from your own Guitar Pro file first, else a Study Guide, else the Real Book page image. These come from your private bundle, so they never go on the public site.</p></div>`;
-    $('#side').innerHTML = `<div class="label">Melody sources, in order</div><p class="small" style="margin: 0; line-height: 1.7">1. Guitar Pro file in your library<br>2. Matt Warnock Study Guide<br>3. Real Book page (image)</p>`;
+  // ---------- melody: the head from your own Guitar Pro files, via the private bundle (never on the public site) ----------
+  let privP = null;
+  const loadPrivate = () => (privP = privP || JBStore.get('bundles', 'private').then(async (r) => {
+    if (!r || !r.blob) return null;
+    const j = JSON.parse(await r.blob.text());
+    return j && j.kind === 'jazzbug-private' ? j : null;
+  }).catch(() => null));
+  async function importPrivate(file) {
+    const j = JSON.parse(await file.text());
+    if (!j || j.kind !== 'jazzbug-private') throw new Error('This is not a Jazzbug private bundle.');
+    await JBStore.put('bundles', 'private', { name: file.name, size: file.size, importedAt: new Date().toISOString(), blob: file });
+    privP = Promise.resolve(j);
+  }
+
+  // the melody in the current key, fingered for guitar, with the chart's chords
+  function melodyLine() {
+    const m = st.melody; if (!m) return null;
+    if (m.cacheKey === st.keyPc) return m.line;
+    const t = st.t, bpb = t.beatsPerBar;
+    let sh = st.shift > 6 ? st.shift - 12 : st.shift;
+    const ps = m.notes.map((n) => n[0] + sh);
+    if (Math.min(...ps) < 47) sh += 12; else if (Math.max(...ps) > 86) sh -= 12;
+    const pitches = m.notes.map((n) => n[0] + sh), fing = D.finger(pitches);
+    const chords = [];
+    t.bars.forEach((bar, i) => { let b = i * bpb; bar.forEach(([sym, beats]) => { chords.push([ascii(sym), b, beats]); b += beats; }); });
+    const line = { bpb, chords, choruses: [0], end: t.bars.length * bpb, formBars: t.bars.length,
+      notes: m.notes.map((n, i) => [pitches[i], n[1], n[2], fing[i][0], fing[i][1]]) };
+    m.cacheKey = st.keyPc; m.line = line;
+    return line;
+  }
+
+  async function drawMelody() {
+    const chart = $('#chart'), side = $('#side');
+    if (st.melody === undefined) {
+      chart.innerHTML = '<div class="loading pencil">Loading the melody…</div>'; side.innerHTML = '';
+      const p = await loadPrivate();
+      if (!st || st.view !== 'melody') return;
+      st.melody = p ? (p.melodies[st.t.id] ? { ...p.melodies[st.t.id] } : null) : 'none';
+    }
+    if (st.melody === 'none' || !st.melody) {
+      const has = st.melody !== 'none';
+      chart.innerHTML = `<div class="tn-empty"><div class="tn-empty-h">${has ? 'No melody yet' : 'Melody'}</div>
+        <p>${has ? 'Your private bundle has no Guitar Pro melody for this tune.' : 'Melodies come from your own Guitar Pro files, in a private bundle that stays on this device and never goes on the public site.'}</p>
+        <p style="margin-top: 14px"><label class="key-btn" style="display: inline-flex; align-items: center; cursor: pointer">${has ? 'Import a newer bundle' : 'Import private bundle'}<input type="file" id="privFile" accept=".json,application/json" hidden></label></p>
+        <p class="small" style="margin-top: 10px">File: iCloud Drive › Jazzbug › 私人资料包 › jazzbug-private.json</p>
+        <p class="readout small" id="privMsg"></p></div>`;
+      side.innerHTML = '';
+      $('#privFile').addEventListener('change', async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        try { await importPrivate(f); st.melody = undefined; drawMelody(); } catch (err) { $('#privMsg').textContent = 'Import failed: ' + err.message; }
+      });
+      return;
+    }
+    const s = melodyLine(), m = st.melody;
+    chart.innerHTML = `<div class="solo-head"><span class="solo-name">The head</span><span class="dim">in ${esc(NAT[st.keyPc] + (st.orig.minor ? ' minor' : ''))} · one chorus of ${s.formBars} bars · ${esc(m.source)}</span><span class="real-st">YOUR FILE</span></div>
+      <div class="solo-tab" id="soloTab">${tabRows(s)}</div>`;
+    st.noteEls = null;
+    side.innerHTML = `${loopBlk(0, 'tune')}
+      <div class="side-blk small" style="line-height: 1.55"><div class="label">Demo</div>
+        The guitar track plays the melody with the trio, in the key you pick; turn it off to play it yourself. Fingering by Jazzbug.</div>
+      <div class="side-blk small" style="line-height: 1.55"><div class="label">Source</div>${esc(m.source)}${m.track ? ` · track “${esc(m.track)}”` : ''}<br>From your private bundle, on this device only.</div>`;
+    syncTransport();
   }
 
   // ---------- master solos: the whole Weimar transcription in tab, played with the trio ----------
@@ -325,6 +382,24 @@
       side.innerHTML = ''; return;
     }
     if (st.soloTempo == null) st.soloTempo = s.tempo;
+    const [b0] = soloRange(s);
+    chart.innerHTML = `<div class="solo-head"><span class="solo-name">${esc(s.performer)}</span><span class="dim">${esc(INSTR[s.instrument] || s.instrument)}${s.year ? ', ' + s.year : ''} · Weimar transcription · in ${esc(s.key.replace('-maj', '').replace('-min', ' minor').replace(/-.*/, ''))} as recorded · ${s.choruses.length} chorus${s.choruses.length === 1 ? '' : 'es'} of ${s.formBars} bars</span><span class="real-st">REAL SOLO</span></div>
+      <div class="solo-tab" id="soloTab">${tabRows(s)}</div>`;
+    st.noteEls = null;
+    const fromHere = licks.licks.filter((l) => norm(l.tune) === norm(st.t.title) && l.performer === s.performer);
+    side.innerHTML = `<div class="label">Master solos on this tune · Weimar</div>
+      ${st.solos.map((x, i) => `<button class="solo-pick ${x === s ? 'on' : ''}" data-solo="${i}"><b>${esc(x.performer)}</b><span>${esc(INSTR[x.instrument] || x.instrument)}${x.year ? ' · ' + x.year : ''} · ${x.tempo} BPM</span></button>`).join('')}
+      ${loopBlk(b0, 'solo')}
+      <div class="side-blk small" style="line-height: 1.55"><div class="label">Demo</div>
+        The guitar track plays the transcription with the trio; turn it off to play along. Fingering by Jazzbug. <span style="color: var(--blue)">Blue numbers</span> were moved an octave to fit the guitar.</div>
+      ${fromHere.length ? `<div class="side-blk"><div class="label">Lifted from this solo</div>${fromHere.slice(0, 4).map((l) => lickRow(l, D.rootOf(l.key))).join('')}</div>` : ''}`;
+    syncTransport();
+  }
+  const loopBlk = (b0, what) => `<div class="side-blk"><div class="label">Loop</div>
+    <p class="small" style="margin: 0">${st.loop ? `Bars ${st.loop[0] - b0 + 1}–${st.loop[1] - b0 + 1} <button class="key-btn small" id="loopClear" style="margin-left: 6px">Whole ${what}</button>` : 'Tap a bar to loop it; tap another to loop the bars between.'}</p></div>`;
+
+  // tab rows for a line {notes [pitch, beat, length, string, fret, octave?], chords, bpb, choruses, end}
+  function tabRows(s) {
     const bpb = s.bpb, [b0, b1] = soloRange(s);
     // a denser line gets fewer bars per row so every fret number has room
     let dense = 0; const per = {}; s.notes.forEach((n) => { const k = Math.floor(n[1]); per[k] = (per[k] || 0) + 1; if (per[k] > dense) dense = per[k]; });
@@ -354,25 +429,18 @@
         if (n[1] >= a) svg += `<text class="sn${n[5] ? ' oct' : ''}" data-i="${ni}" x="${L + (n[1] - a) * beatW + 7}" y="${T0 + (n[3] - 1) * SG + 4.5}">${n[4]}</text>`;
         ni++;
       }
-      const cStart = s.choruses.findIndex((x) => x >= a && x < b);
+      const cStart = s.choruses.length > 1 ? s.choruses.findIndex((x) => x >= a && x < b) : -1;
       h += `<div class="srow" data-a="${a}" data-b="${b}">${cStart >= 0 ? `<span class="srow-c">Chorus ${cStart + 1}</span>` : ''}<svg viewBox="0 0 ${W} ${T0 + 5 * SG + 16}" class="ssvg">${svg}</svg></div>`;
     }
-    chart.innerHTML = `<div class="solo-head"><span class="solo-name">${esc(s.performer)}</span><span class="dim">${esc(INSTR[s.instrument] || s.instrument)}${s.year ? ', ' + s.year : ''} · Weimar transcription · in ${esc(s.key.replace('-maj', '').replace('-min', ' minor').replace(/-.*/, ''))} as recorded · ${s.choruses.length} chorus${s.choruses.length === 1 ? '' : 'es'} of ${s.formBars} bars</span><span class="real-st">REAL SOLO</span></div>
-      <div class="solo-tab" id="soloTab">${h}</div>`;
-    st.noteEls = null;
-    const fromHere = licks.licks.filter((l) => norm(l.tune) === norm(st.t.title) && l.performer === s.performer);
-    side.innerHTML = `<div class="label">Master solos on this tune · Weimar</div>
-      ${st.solos.map((x, i) => `<button class="solo-pick ${x === s ? 'on' : ''}" data-solo="${i}"><b>${esc(x.performer)}</b><span>${esc(INSTR[x.instrument] || x.instrument)}${x.year ? ' · ' + x.year : ''} · ${x.tempo} BPM</span></button>`).join('')}
-      <div class="side-blk"><div class="label">Loop</div>
-        <p class="small" style="margin: 0">${st.loop ? `Bars ${st.loop[0] - b0 + 1}–${st.loop[1] - b0 + 1} of the solo <button class="key-btn small" id="loopClear" style="margin-left: 6px">Whole solo</button>` : 'Tap a bar to loop it; tap another to loop the bars between.'}</p></div>
-      <div class="side-blk small" style="line-height: 1.55"><div class="label">Demo</div>
-        The guitar track plays the transcription with the trio; turn it off to play along. Fingering by Jazzbug. <span style="color: var(--blue)">Blue numbers</span> were moved an octave to fit the guitar.</div>
-      ${fromHere.length ? `<div class="side-blk"><div class="label">Lifted from this solo</div>${fromHere.slice(0, 4).map((l) => lickRow(l, D.rootOf(l.key))).join('')}</div>` : ''}`;
-    syncTransport();
+    return h;
   }
 
+  // the line shown in the solo or melody view
+  const line = () => (st.view === 'melody' ? melodyLine() : solo());
+  const drawLine = () => (st.view === 'melody' ? drawMelody() : drawSolo());
+
   function soloNow(b) {
-    const s = solo(); if (!s || !$('#soloTab')) return;
+    const s = line(); if (!s || !$('#soloTab')) return;
     if (!st.noteEls) { st.noteEls = {}; document.querySelectorAll('#soloTab .sn').forEach((e) => { st.noteEls[e.dataset.i] = e; }); }
     // the last note that has started
     let lo = 0, hi = s.notes.length - 1, k = -1;
@@ -389,18 +457,21 @@
       const m = $('#tnMain'), rr = row.getBoundingClientRect(), mr = m.getBoundingClientRect();
       if (rr.top < mr.top + 10 || rr.bottom > mr.bottom - 10) m.scrollTop += rr.top - mr.top - mr.height * 0.25;
     }
+    if (st.view === 'melody') { st.chorusM = b < st.lastB ? (st.chorusM || 1) + 1 : st.chorusM || 1; st.lastB = b; $('#chorusN').textContent = st.chorusM; return; }
     const c = chorusOf(s, b);
     $('#chorusN').textContent = c || '–';
   }
 
   function playSolo() {
-    const s = solo(); if (!s) return;
+    const s = line(); if (!s) return;
     const bpb = s.bpb, [b0, b1] = soloRange(s);
     const a = (st.loop ? st.loop[0] : b0) * bpb, b = (st.loop ? st.loop[1] + 1 : b1) * bpb;
     const notes = s.notes.filter((n) => n[1] >= a - 1e-6 && n[1] < b);
+    const mel = st.view === 'melody';
+    st.chorusM = 1; st.lastB = -1e9;
     JBPlayer.play({ notes, chords: s.chords }, {
-      tempo: st.soloTempo, loop: true, countIn: st.countIn, style: st.t.style, feel: s.feel === 'SWING' ? 'SWING' : 'EVEN', bpb, startB: a, endB: b,
-      marks: s.choruses.map((x) => x / bpb), ending: s.chords[s.chords.length - 1][0]
+      tempo: mel ? st.tempo : st.soloTempo, loop: true, countIn: st.countIn, style: st.t.style, feel: mel ? (EVEN.has(st.t.style) ? 'EVEN' : 'SWING') : s.feel === 'SWING' ? 'SWING' : 'EVEN', bpb, startB: a, endB: b,
+      marks: mel ? st.t.sections.map((x) => x.bar) : s.choruses.map((x) => x / bpb), ending: mel ? NAT[st.keyPc] + (st.orig.minor ? 'm6' : '6') : s.chords[s.chords.length - 1][0]
     });
     /* after play(): starting stops the last run, and that clears these */
     st.playView = 'solo'; st.noteK = -1; st.rowNow = null;
@@ -475,7 +546,7 @@
 
   // ---------- playing ----------
   function play() {
-    if (st.view === 'solo') { if (solo()) playSolo(); syncTransport(); return; }
+    if (st.view !== 'chart') { if (line()) playSolo(); syncTransport(); return; }
     const t = st.t, bpb = t.beatsPerBar, chords = [];
     t.bars.forEach((bar, i) => { let b = i * bpb; bar.forEach(([sym, beats]) => { chords.push([ascii(sym), b, beats]); b += beats; }); });
     st.chorus = 1; st.bar = -1; st.intro = false;
@@ -541,15 +612,15 @@
         const bar = +hitBar.dataset.bar, L = st.loop;
         st.loop = !L ? [bar, bar] : L[0] === L[1] && bar !== L[0] ? [Math.min(bar, L[0]), Math.max(bar, L[0])] : bar >= L[0] && bar <= L[1] ? null : [bar, bar];
         const was = JBPlayer.playing && st.playView === 'solo';
-        drawSolo(); if (was) playSolo(); syncTransport(); return;
+        drawLine(); if (was) playSolo(); syncTransport(); return;
       }
       const t = e.target.closest('button, a');
       const menuWas = t && t.dataset.menu ? $('#' + t.dataset.menu).classList.contains('open') : false;
       root.querySelectorAll('.tool-menu.open').forEach((m) => m.classList.remove('open'));
       if (!t) return;
-      if (t.dataset.view) { if (t.dataset.view !== st.view) { if (JBPlayer.playing) JBPlayer.stop(); st.view = t.dataset.view; save(); drawAll(); } return; }
+      if (t.dataset.view) { if (t.dataset.view !== st.view) { if (JBPlayer.playing) JBPlayer.stop(); st.view = t.dataset.view; st.loop = null; save(); drawAll(); } return; }
       if (t.dataset.solo) { if (JBPlayer.playing) JBPlayer.stop(); st.soloI = +t.dataset.solo; st.soloTempo = null; st.loop = null; save(); $('#tnMain').scrollTop = 0; drawAll(); return; }
-      if (t.id === 'loopClear') { st.loop = null; const was = JBPlayer.playing; drawSolo(); if (was) playSolo(); return; }
+      if (t.id === 'loopClear') { st.loop = null; const was = JBPlayer.playing; drawLine(); if (was) playSolo(); return; }
       if (t.dataset.menu) { if (!menuWas) $('#' + t.dataset.menu).classList.add('open'); return; }
       // any way out to the licks (a lick, or the shelf for this structure) remembers this tune for the back button
       if (t.tagName === 'A' && /^#\/licks?\//.test(t.getAttribute('href') || '')) { try { sessionStorage.setItem('jbFrom', JSON.stringify({ href: location.hash, label: st.t.title.length > 28 ? st.t.title.slice(0, 26) + '…' : st.t.title })); } catch (err) {} return; }
