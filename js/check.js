@@ -197,49 +197,80 @@
   let input = null;
   async function listen() {
     if (input) return;
-    const ac = audio();
-    let stream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-    } catch (e) {
-      say('input', 'No access to the input: ' + e.message + '\nOn iPad: Settings › Safari › Microphone › Allow, then reload.');
-      setStamp('input', 'bad', 'NO ACCESS'); record('input', 'getUserMedia failed: ' + e.name, 'bad'); return;
+    input = { stop: () => {} }; // guard against double taps while we start
+    audio(); // touch the AudioContext inside the tap (iOS gesture rule)
+    // Mode A = raw guitar (no voice processing). Mode B = Safari defaults, used if A gives digital silence on this iPad.
+    const MODES = [
+      { name: 'raw', c: { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } } },
+      { name: 'default', c: { audio: true } }
+    ];
+    let mode = 0, stream, src, an, mute, buf, label, ac;
+    async function open(m) {
+      try { stream = await navigator.mediaDevices.getUserMedia(MODES[m].c); }
+      catch (e) {
+        input = null;
+        say('input', 'No access to the input: ' + e.message + '\nOn iPad: Settings › Apps › Safari › Microphone › Allow, then reopen Jazzbug.');
+        setStamp('input', 'bad', 'NO ACCESS'); record('input', 'getUserMedia failed: ' + e.name, 'bad'); return false;
+      }
+      // getUserMedia switches the iOS audio session to record mode, which can leave an older AudioContext
+      // silent or suspended. Start a fresh one after the stream exists.
+      if (ctx) { try { await ctx.close(); } catch (e) {} ctx = null; }
+      ac = audio();
+      try { await ac.resume(); } catch (e) {}
+      const track = stream.getAudioTracks()[0];
+      label = track.label || 'unnamed input';
+      src = ac.createMediaStreamSource(stream);
+      an = ac.createAnalyser(); an.fftSize = 2048;
+      // Safari only processes nodes that lead to the speakers: route through a silent gain.
+      mute = ac.createGain(); mute.gain.value = 0;
+      src.connect(an); an.connect(mute); mute.connect(ac.destination);
+      buf = new Float32Array(an.fftSize);
+      const st = track.getSettings ? track.getSettings() : {};
+      diag = 'input "' + label + '" · mode ' + MODES[m].name + ' · track ' + track.readyState + (track.muted ? ' (muted)' : '') + ' · audio engine ' + ac.state + ' @' + ac.sampleRate + ' Hz' + (st.sampleRate ? ' · track ' + st.sampleRate + ' Hz' : '');
+      return true;
     }
-    const track = stream.getAudioTracks()[0];
-    const label = track.label || 'unnamed input';
-    const src = ac.createMediaStreamSource(stream);
-    const an = ac.createAnalyser(); an.fftSize = 2048; src.connect(an);
-    const buf = new Float32Array(an.fftSize);
+    function close() { try { src.disconnect(); an.disconnect(); mute.disconnect(); } catch (e) {} if (stream) stream.getTracks().forEach((t) => t.stop()); }
+    let diag = '';
+    if (!(await open(0))) return;
     const cv = $('#cv-wave'), g = cv.getContext('2d');
-    let raf = 0, peakDb = -100, notes = {};
+    let raf = 0, peakDb = -200, notes = {}, t0 = performance.now(), switching = false, everNonZero = false;
     const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
     function loop() {
+      if (switching) { raf = requestAnimationFrame(loop); return; }
       an.getFloatTimeDomainData(buf);
       let rms = 0; for (let i = 0; i < buf.length; i++) rms += buf[i] * buf[i]; rms = Math.sqrt(rms / buf.length);
-      const db = 20 * Math.log10(rms || 1e-9); peakDb = Math.max(peakDb, db);
+      if (rms > 0) everNonZero = true;
+      const db = 20 * Math.log10(rms || 1e-10); peakDb = Math.max(peakDb, db);
+      // Exact zeros for 3 s = the audio path is dead (not just a quiet guitar): retry once with Safari's default mode.
+      if (!everNonZero && mode === 0 && performance.now() - t0 > 3000) {
+        switching = true; mode = 1; close();
+        say('input', diag + '\nNo data at all in raw mode — retrying in Safari default mode…');
+        open(1).then((ok) => { if (!ok) return; t0 = performance.now(); switching = false; say('input', diag + '\nPlay a few notes, then tap Stop.'); });
+      }
+      if (ac.state !== 'running') ac.resume().catch(() => {});
       const css = getComputedStyle(document.body);
       g.fillStyle = css.getPropertyValue('--paper'); g.fillRect(0, 0, cv.width, cv.height);
       g.strokeStyle = css.getPropertyValue('--ink'); g.lineWidth = 2; g.beginPath();
       for (let x = 0; x < cv.width; x++) { const v = buf[Math.floor(x / cv.width * buf.length)]; const y = cv.height / 2 - v * cv.height * 2.2; x ? g.lineTo(x, y) : g.moveTo(x, y); }
       g.stroke();
       $('#lvl').style.width = Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + '%';
-      $('#lvlTxt').textContent = db > -55 ? db.toFixed(0) + ' dB' + (db > -3 ? ' — too loud, turn the iRig down' : '') : 'no signal';
-      if (db > -45) {
+      $('#lvlTxt').textContent = (rms === 0 ? 'no data (engine ' + ac.state + ')' : db.toFixed(0) + ' dB') + (db > -3 ? ' — too loud, turn the iRig down' : db < -60 && rms > 0 ? ' — very quiet: turn the iRig gain up' : '');
+      if (db > -50) {
         const f = pitch(buf, ac.sampleRate);
         if (f) { const m = 69 + 12 * Math.log2(f / 440), r = Math.round(m), c = Math.round((m - r) * 100); const nm = NAMES[(r % 12 + 12) % 12]; $('#note').textContent = nm; notes[nm] = 1; $('#lvlTxt').textContent += ' · ' + f.toFixed(1) + ' Hz ' + (c >= 0 ? '+' : '') + c + '¢'; }
       }
       raf = requestAnimationFrame(loop);
     }
     loop();
-    input = { stop: () => { cancelAnimationFrame(raf); stream.getTracks().forEach((t) => t.stop()); src.disconnect(); input = null; report(); } };
+    input = { stop: () => { cancelAnimationFrame(raf); close(); input = null; report(); } };
     stopFns.push(() => input && input.stop());
-    say('input', 'Listening to: ' + label + '\nPlay a few notes, then tap Stop.');
+    say('input', diag + '\nPlay a few notes, then tap Stop.');
     setStamp('input', 'wait', 'LISTENING');
     function report() {
       const heard = Object.keys(notes);
-      const isIrig = /irig|ik multimedia|usb|headset|external|line/i.test(label);
-      const state = peakDb > -40 && heard.length ? 'ok' : 'bad';
-      const line = 'input "' + label + '", loudest ' + peakDb.toFixed(0) + ' dB, notes heard: ' + (heard.join(' ') || 'none') + (isIrig ? '' : ' (label does not look like iRig — check it is plugged in)');
+      const state = peakDb > -45 && heard.length ? 'ok' : 'bad';
+      const why = !everNonZero ? ' — no data reached the page at all (Safari audio path problem, not the guitar)' : peakDb < -60 ? ' — signal arrives but is very weak: check the iRig 2 is the input and its gain is up' : '';
+      const line = diag + ' · loudest ' + (everNonZero ? peakDb.toFixed(0) + ' dB' : 'silence') + ' · notes heard: ' + (heard.join(' ') || 'none') + why;
       say('input', line); setStamp('input', state, state === 'ok' ? 'GUITAR HEARD' : 'NO GUITAR'); record('input', line, state);
     }
   }
