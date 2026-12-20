@@ -86,6 +86,8 @@
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', route);
+  // the top menu starts afresh: forget the tune a lick was opened from
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-route]')) { try { sessionStorage.removeItem('jbFrom'); } catch (err) {} } });
   route();
 
   // ---- offline (service worker) ----

@@ -23,7 +23,8 @@
   }
   async function mountLibrary(struct) {
     const root = $('#shelf');
-    try { sessionStorage.removeItem('jbFrom'); } catch (e) {}
+    let from = null;
+    try { from = JSON.parse(sessionStorage.getItem('jbFrom') || 'null'); } catch (e) {}
     if (struct && D.STRUCTURES[struct]) { lib.fam = 'all'; lib.struct = struct; lib.status = 'all'; lib.q = ''; lib.show = 48; }
     let data;
     try { [data] = await Promise.all([D.licks(), loadProgress()]); } catch (e) { root.innerHTML = `<p class="readout">Could not load the licks: ${esc(e.message)}</p>`; return; }
@@ -31,7 +32,7 @@
     const players = new Set(all.map((l) => l.performer));
     root.innerHTML = `
       <div class="shelf-head">
-        <div><h1 class="page-title">The Lick Shelf</h1>
+        <div>${from ? `<a class="key-btn small back-btn" href="${esc(from.href)}">◂ Back to ${esc(from.label)}</a>` : ''}<h1 class="page-title">The Lick Shelf</h1>
         <p class="sub">${all.length} tapes lifted from ${players.size} players' real solos · stripe colour = structure family</p></div>
         <label class="label search">Search player, tune or device
           <input type="search" id="q" placeholder="e.g. enclosure, Parker, Donna Lee" value="${esc(lib.q)}"></label>
@@ -123,6 +124,7 @@
     root.innerHTML = `
       <div class="lk-main"><section class="lk-head">
         <div style="min-width: 0">
+          ${from ? `<a class="key-btn small back-btn" href="${esc(from.href)}">◂ Back to ${esc(from.label)}</a>` : ''}
           <div class="lk-kicker"><span class="sw" style="background:${fam.color}"></span><span>${esc(fam.name)} · ${esc(D.STRUCTURES[lick.structure])} · ${esc(lick.variant)}</span><span class="dim">· Level ${D.LEVEL_DOTS[lick.level]} ${lick.level}</span></div>
           <h1 class="lk-title">${esc(D.title(lick))}</h1>
           <p class="lk-sub"><b class="real">REAL SOLO</b> · ${esc(lick.performer)}, <i>${esc(lick.tune)}</i> · ${esc(D.INSTR[lick.instrument] || lick.instrument)}${lick.year ? ', ' + lick.year : ''} · original key ${lick.keyName}<span id="shownIn"></span>${lick.octaveShift ? ' · moved ' + (lick.octaveShift > 0 ? 'up' : 'down') + ' an octave for guitar' : ''}</p>
@@ -132,7 +134,7 @@
             <a class="key-btn small" href="#/lick/${encodeURIComponent(prev.id)}" aria-label="Previous lick">◀</a>
             <span class="label">${pos + 1} / ${list.length}</span>
             <a class="key-btn small" href="#/lick/${encodeURIComponent(next.id)}" aria-label="Next lick">▶</a>
-            ${from ? `<a class="key-btn small" href="${esc(from.href)}">◂ ${esc(from.label)}</a>` : ''}<a class="key-btn small" href="#/licks">Shelf</a>
+            <a class="key-btn small" href="#/licks">Shelf</a>
           </div>
 
           <div class="row" style="gap: 8px" id="stamps"></div>

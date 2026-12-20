@@ -113,32 +113,20 @@
     let data;
     try { data = await load(); } catch (e) { root.innerHTML = `<p class="readout">Could not load the tunes: ${esc(e.message)}</p>`; return; }
     const tunes = data.tunes;
-    // what to learn next: the structure whose uncovered beats add up to the most over all 100 tunes
+    // how much of all the bars in the 100 tunes your licks cover
     let allBeats = 0, covBeats = 0;
-    const gain = {}, inTunes = {};
     tunes.forEach((t) => {
       const c = coverage(t, 0);
       allBeats += t.bars.length * t.beatsPerBar; covBeats += c.share * t.bars.length * t.beatsPerBar;
-      t.structures.forEach((s, k) => { if (c.st[k] < 2) { gain[s.id] = (gain[s.id] || 0) + (s.end - s.start) / t.beatsPerBar; (inTunes[s.id] = inTunes[s.id] || new Set()).add(t.id); } });
     });
-    const next = Object.keys(gain).sort((a, b) => gain[b] - gain[a]).slice(0, 3);
-    const famOf = (sid) => D.FAMILIES[(byStruct[sid] && byStruct[sid][0] && byStruct[sid][0].family) || data.structures.find((s) => s.id === sid).family];
     root.innerHTML = `
       <div class="shelf-head">
         <div><h1 class="page-title">The Standards</h1>
-        <p class="sub">${tunes.length} tunes in chart form · each stripe is a structure · solid where your licks already cover it</p></div>
+        <p class="sub">${tunes.length} tunes in chart form · each stripe is a structure · solid where your licks already cover it · <b>you can cover ${Math.round(covBeats / allBeats * 100)}% of all the bars</b></p></div>
         <label class="label search">Search title or composer
           <input type="search" id="tq" placeholder="e.g. Stella, Monk, blues" value="${esc(list.q)}"></label>
       </div>
-      <section class="next-up" aria-label="Learn next">
-        <div class="big-cov"><span class="label">You can cover</span><b>${Math.round(covBeats / allBeats * 100)}%</b><span class="dim small">of all the bars in the 100 tunes</span></div>
-        ${next.map((sid, i) => { const f = famOf(sid); return `<a class="nu" href="#/licks/${sid}">
-          <span class="label"><span class="sw" style="background:${f.color}"></span> ${i ? 'Then' : 'Learn next'}</span>
-          <h3>${esc(D.STRUCTURES[sid])}</h3>
-          <span class="dim small">${Math.round(gain[sid])} bars in ${inTunes[sid].size} tunes you can't cover yet</span>
-          <span class="nu-go">Licks for it →</span></a>`; }).join('')}
-      </section>
-      <div class="chips" id="tGroups"></div>
+     <div class="chips" id="tGroups"></div>
       <main class="tune-grid" id="tuneGrid"></main>`;
     const draw = () => {
       $('#tGroups').innerHTML = GROUPS.map(([k, n, f]) => `<button class="chip ${list.group === k ? 'on' : ''}" data-group="${k}" aria-pressed="${list.group === k}">${n} <span class="dim">${tunes.filter(f).length}</span></button>`).join('');
@@ -176,6 +164,7 @@
     let saved = null;
     try { saved = await JBStore.get('settings', 'tune:' + id); } catch (e) {}
     try { const mix = await JBStore.get('settings', 'mix2'); if (mix) Object.assign(JBPlayer.vol, mix); } catch (e) {}
+    try { const ig = await JBStore.get('settings', 'inGain2'); if (ig) JBInput.gain = Math.min(5, ig); } catch (e) {}
     const keyPc = saved && saved.key != null ? saved.key : orig.pc;
     st = { t, data, orig, keyPc, shift: D.mod(keyPc - orig.pc, 12), numerals: !!(saved && saved.numerals), tempo: (saved && saved.tempo) || TEMPO[t.style] || 140, countIn: true, segs: barSegs(t), bar: -1, chorus: 1 };
     const c0 = coverage(t, st.shift);
@@ -228,6 +217,14 @@
             ${['piano', 'bass', 'drums'].map((k) => `<div class="mix"><button class="track" data-track="${k}" aria-label="${k} on or off"><span class="led"></span>${k}</button><input type="range" class="vol" data-vol="${k}" min="0" max="1" step="0.02" value="${JBPlayer.vol[k]}" aria-label="${k} volume"></div>`).join('')}
           </div>
         </footer>
+        <section class="input-strip" aria-label="Guitar input">
+          <div style="flex: none; width: 190px"><div class="in-k">INPUT · iRIG 2</div><div class="in-s" id="inLabel">Off</div></div>
+          <canvas id="inWave" width="800" height="44" aria-label="Live input waveform"></canvas>
+          <span class="mono" id="inLevel" style="width: 64px">— dB</span>
+          <label class="in-vol"><span>Guitar <b id="inGainV">×${JBInput.gain.toFixed(1)}</b></span><input type="range" id="inGain" min="0.25" max="5" step="0.05" value="${JBInput.gain}" aria-label="Guitar input volume"></label>
+          <button class="key-btn small dark" id="inBtn">Listen</button>
+          <button class="key-btn small dark" id="monBtn">Hear: ON</button>
+        </section>
       </div>`;
     $('#irealBtn').href = irealUrl(t, orig);
     JBPlayer.load();
@@ -307,9 +304,6 @@
       }
       h += `</div></div>`;
     });
-    h += `<div class="tn-legend">
-      <span><i class="lg p"></i>Covered: a lick stamped ANY KEY, or CAN PLAY in this key</span>
-      <span><i class="lg h"></i>Started</span><span><i class="lg n"></i>Not yet</span></div>`;
     $('#chart').innerHTML = h;
   }
 
@@ -375,7 +369,9 @@
     $('#tCount').classList.toggle('down', st.countIn); $('#tCount').classList.toggle('on', st.countIn);
     document.querySelectorAll('.tune .track').forEach((b) => b.classList.toggle('on', JBPlayer.tracks[b.dataset.track]));
     $('#bpm').textContent = st.tempo; $('#tempoR').value = st.tempo;
-    $('#chorusN').textContent = st.chorus;
+    if (!st.intro) $('#chorusN').textContent = st.chorus;
+    $('#monBtn').textContent = 'Hear: ' + (JBInput.monitor ? 'ON' : 'OFF');
+    $('#inBtn').textContent = JBInput.on ? 'Stop input' : 'Listen';
   }
   function setTempo(v) {
     st.tempo = Math.max(40, Math.min(320, Math.round(v)));
@@ -409,7 +405,8 @@
       root.querySelectorAll('.tool-menu.open').forEach((m) => m.classList.remove('open'));
       if (!t) return;
       if (t.dataset.menu) { if (!menuWas) $('#' + t.dataset.menu).classList.add('open'); return; }
-      if (t.dataset.lick) { try { sessionStorage.setItem('jbFrom', JSON.stringify({ href: location.hash, label: st.t.title.length > 22 ? 'Tune' : st.t.title })); } catch (err) {} return; }
+      // any way out to the licks (a lick, or the shelf for this structure) remembers this tune for the back button
+      if (t.tagName === 'A' && /^#\/licks?\//.test(t.getAttribute('href') || '')) { try { sessionStorage.setItem('jbFrom', JSON.stringify({ href: location.hash, label: st.t.title.length > 28 ? st.t.title.slice(0, 26) + '…' : st.t.title })); } catch (err) {} return; }
       if (t.classList.contains('tb')) { const g = +t.dataset.seg; st.sel = g; document.querySelectorAll('.tb').forEach((b) => b.classList.toggle('sel', g >= 0 && +b.dataset.seg === g)); drawSide(); return; }
       if (t.dataset.key) { st.keyPc = +t.dataset.key; st.shift = D.mod(st.keyPc - st.orig.pc, 12); save(); drawAll(); if (JBPlayer.playing) play(); return; }
       if (t.dataset.tempo) { setTempo(t.dataset.tempo === 'orig' ? TEMPO[st.t.style] || 140 : st.tempo + +t.dataset.tempo); return; }
@@ -417,17 +414,22 @@
       if (t.id === 'numBtn') { st.numerals = !st.numerals; save(); drawAll(); return; }
       if (t.id === 'tPlay') { if (JBPlayer.playing) JBPlayer.stop(); else play(); syncTransport(); return; }
       if (t.id === 'tStop') { JBPlayer.end(); syncTransport(); return; }
-      if (t.id === 'tCount') { st.countIn = !st.countIn; syncTransport(); }
+      if (t.id === 'tCount') { st.countIn = !st.countIn; syncTransport(); return; }
+      if (t.id === 'inBtn') { if (JBInput.on) { JBInput.stop(); $('#inLabel').textContent = 'Off'; syncTransport(); } else JBInput.start($('#inWave'), $('#inLabel'), $('#inLevel')).then(syncTransport); return; }
+      if (t.id === 'monBtn') { JBInput.setMonitor(!JBInput.monitor); syncTransport(); }
     });
+    JBInput.onFeedback = () => { if (st && $('#tPlay')) syncTransport(); };
+    JBInput.onGain = (g) => { const r = $('#inGain'); if (r) { r.value = g; $('#inGainV').textContent = '×' + g.toFixed(1); } JBStore.put('settings', 'inGain2', g).catch(() => {}); };
     root.addEventListener('input', (e) => {
       if (e.target.id === 'tempoR') { st.tempo = +e.target.value; $('#bpm').textContent = st.tempo; return; }
+      if (e.target.id === 'inGain') { JBInput.setGain(+e.target.value); $('#inGainV').textContent = '×' + (+e.target.value).toFixed(1); JBStore.put('settings', 'inGain2', JBInput.gain).catch(() => {}); return; }
       if (e.target.dataset.vol) { JBPlayer.setVol(e.target.dataset.vol, +e.target.value); JBStore.put('settings', 'mix2', JBPlayer.vol).catch(() => {}); }
     });
     root.addEventListener('change', (e) => { if (e.target.id === 'tempoR') setTempo(+e.target.value); });
   }
 
   function leave() {
-    if (st) { JBPlayer.stop(); JBPlayer.onBeat = null; JBPlayer.onStop = null; st = null; }
+    if (st) { JBPlayer.stop(); JBPlayer.onBeat = null; JBPlayer.onStop = null; JBInput.stop(); JBInput.onFeedback = null; JBInput.onGain = null; st = null; }
   }
 
   window.JBTunes = { renderList, mountList, renderTune, mountTune, leave };

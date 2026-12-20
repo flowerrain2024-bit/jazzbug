@@ -317,7 +317,8 @@ select.key-btn { appearance: none; -webkit-appearance: none; padding-right: 28px
 /* ---------- phase 3: tune page ---------- */
 .tune { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .tn-main { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; padding-bottom: 6px; }
-.tune .tn-bottom { flex: none; border-top: 1px solid var(--rule); padding-top: 10px; margin-top: 8px; }
+.tune .tn-bottom { flex: none; border-top: 1px solid var(--rule); padding-top: 10px; margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.back-btn { display: inline-flex; margin-bottom: 8px; }
 .tn-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 14px; }
 .tn-title { font-family: 'Abril Fatface', serif; font-size: 46px; line-height: 1.02; }
 .tn-head .lk-right { display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
