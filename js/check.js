@@ -2,7 +2,7 @@
 // Each test writes a one-line result into `results`; "Copy report" collects them for Claude.
 (function () {
   'use strict';
-  const BUILD = '0.0.7'; // keep in step with sw.js VERSION
+  const BUILD = '0.0.8'; // keep in step with sw.js VERSION
   const results = {};
   let ctx = null;            // shared AudioContext (created on first tap — iOS rule)
   let stopFns = [];          // cleanup when leaving the page
@@ -202,11 +202,20 @@
   // Headphone monitoring: play the guitar back to the output while listening/recording.
   // Kept off for the iPad's own mic (speaker → mic feedback).
   let monitorOn = true, monGain = null, monLabel = '';
+  // The iRig 2 arrives as a 2-channel input with the guitar on the left only. Sum L+R into one channel
+  // (the silent side adds nothing), which the output then plays in both ears.
+  function mono(ac, src) {
+    const split = ac.createChannelSplitter(2);
+    const m = ac.createGain();
+    m.channelCount = 1; m.channelCountMode = 'explicit'; m.channelInterpretation = 'discrete';
+    src.connect(split); split.connect(m, 0); split.connect(m, 1);
+    return m;
+  }
   function monitor(ac, src, label) {
     monLabel = label;
     monGain = ac.createGain();
     monGain.gain.value = monitorOn && !BUILTIN.test(label) ? 1 : 0;
-    src.connect(monGain); monGain.connect(ac.destination);
+    mono(ac, src).connect(monGain); monGain.connect(ac.destination);
     const lat = ((ac.baseLatency || 0) + (ac.outputLatency || 0)) * 1000;
     return lat ? ' · monitor delay ≈ ' + lat.toFixed(0) + ' ms + input' : '';
   }
@@ -374,7 +383,7 @@
     src.connect(an); an.connect(mute); mute.connect(ac.destination);
     monitor(ac, src, label);
     let recStream = stream, via = 'direct';
-    if (ac.createMediaStreamDestination) { const dest = ac.createMediaStreamDestination(); src.connect(dest); recStream = dest.stream; via = 'audio engine'; }
+    if (ac.createMediaStreamDestination) { const dest = ac.createMediaStreamDestination(); try { dest.channelCount = 1; } catch (e) {} mono(ac, src).connect(dest); recStream = dest.stream; via = 'audio engine'; }
     const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
     let mr;
     try { mr = new MediaRecorder(recStream, type ? { mimeType: type } : undefined); }
