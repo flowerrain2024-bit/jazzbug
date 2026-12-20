@@ -33,18 +33,18 @@
           <h1 class="wordmark" aria-label="Jazzbug"><span class="jazz">JAZZ</span><span class="bug">BUG</span></h1>
           <p class="tagline">A practice book of phrases lifted from the masters, set in tab, played by a trio, and ready in any key.</p>
           <div class="stats">
-            <div><b style="color: var(--red)">90</b><span class="label">Licks</span></div>
-            <div><b>55</b><span class="label">From real solos</span></div>
-            <div><b>15</b><span class="label">Structures</span></div>
+            <div><b style="color: var(--red)">486</b><span class="label">Licks</span></div>
+            <div><b>67</b><span class="label">Players</span></div>
+            <div><b>14</b><span class="label">Structures</span></div>
             <div><b style="color: var(--blue)">100</b><span class="label">Standards</span></div>
           </div>
         </div>
         <div class="cards">
           <div class="card">
-            <div class="label">Phase 0 · foundation</div>
-            <h3>Check this iPad</h3>
-            <p>Before we build the practice screens, run the device check: drawing speed, the trio sound engine, your iRig 2, recording, and backups to iCloud Drive.</p>
-            <a class="key-btn red" href="#/check">Run device check</a>
+            <div class="label">Phase 2 · lick practice</div>
+            <h3>The Lick Shelf</h3>
+            <p>Master licks from real solos, sorted by chord structure. Each one in tab with its skeleton, connection cells and degrees, played by a trio in any key.</p>
+            <a class="key-btn red" href="#/licks">Open the shelf</a>
           </div>
           <div class="card">
             <div class="label">Works offline</div>
@@ -52,7 +52,8 @@
           </div>
         </div>
       </section>`,
-    licks: soon('Cassette wall', 2, 'Every lick as a cassette: the stripe is its structure family, the stamp is your progress.'),
+    licks: () => window.JBLicks.renderLibrary(),
+    lick: () => window.JBLicks.renderLick(),
     tunes: soon('Tune charts', '2–3', 'Real Book page and coverage map for the 100 standards, with a button to open the tune in iReal Pro.'),
     grammar: soon('Grammar cards', 4, 'Library index cards for every skeleton and connection device, with generated exercises.'),
     create: soon('Your own lines', 5, 'Trade bars with the trio, record through iRig 2, and turn your takes into licks.'),
@@ -60,12 +61,17 @@
   };
 
   function route() {
-    const name = (location.hash.replace(/^#\/?/, '') || 'home').split('/')[0];
+    const parts = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
+    const name = parts[0];
     const page = pages[name] || pages.home;
     if (window.JBCheck && window.JBCheck.leave) window.JBCheck.leave();
+    if (window.JBLicks) window.JBLicks.leave();
     view.innerHTML = page();
-    document.querySelectorAll('[data-route]').forEach((a) => a.classList.toggle('on', a.dataset.route === name));
+    const nav = name === 'lick' ? 'licks' : name;
+    document.querySelectorAll('[data-route]').forEach((a) => a.classList.toggle('on', a.dataset.route === nav));
     if (name === 'check') window.JBCheck.mount(view);
+    if (name === 'licks') window.JBLicks.mountLibrary();
+    if (name === 'lick') window.JBLicks.mountLick(decodeURIComponent(parts.slice(1).join('/')));
     view.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
