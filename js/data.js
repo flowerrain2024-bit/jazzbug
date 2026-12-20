@@ -31,9 +31,9 @@
     return mod(PC[m[1]] + (/[#♯]/.test(m[2]) ? 1 : /[b♭]/.test(m[2]) ? -1 : 0), 12);
   }
   function quality(sym) {
-    const q = sym.replace(/^[A-G][b#♭♯]?/, '').split('/')[0];
-    if (/^m7b5|^m9b5|^ø/.test(q)) return 'hd';
-    if (/^dim|^o/.test(q)) return 'dim';
+    const q = sym.replace(/^[A-G][b#♭♯]?/, '').split('/')[0].replace(/♭/g, 'b').replace(/♯/g, '#');
+    if (/^m7b5|^m9b5|^ø|^h/.test(q)) return 'hd';
+    if (/^dim|^o|^0|^°/.test(q)) return 'dim';
     if (/^maj|^6|^add|^\^|^$|^69/.test(q)) return 'maj';
     if (/^m|^-/.test(q)) return 'min';
     if (/sus/.test(q)) return 'sus';

@@ -142,9 +142,10 @@
       Player.stop();
       const ac = Audio.ctx();
       const bpb = opts.bpb || 4, spb = 60 / opts.tempo;
-      const first = Math.min(...v.notes.map((n) => n[1]));
+      // a lick plays the bars its notes cover; a whole tune (no notes) passes its own range
+      const first = opts.startB != null ? opts.startB : Math.min(...v.notes.map((n) => n[1]));
       const startB = Math.floor(first / bpb) * bpb;
-      const endN = Math.max(...v.notes.map((n) => n[1] + n[2]), ...v.chords.map((c) => c[1] + c[2]));
+      const endN = opts.endB != null ? opts.endB : Math.max(...v.notes.map((n) => n[1] + n[2]), ...v.chords.map((c) => c[1] + c[2]));
       const endB = Math.max(startB + bpb, Math.ceil((endN - 0.05) / bpb) * bpb);
       const L = endB - startB;
       const swing = opts.feel === 'SWING' || !opts.feel ? Math.max(0.55, Math.min(0.66, 0.66 - (opts.tempo - 120) / 120 * 0.1)) : 0.5;

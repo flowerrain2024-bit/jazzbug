@@ -47,6 +47,12 @@
             <a class="key-btn red" href="#/licks">Open the shelf</a>
           </div>
           <div class="card">
+            <div class="label">Phase 3 · whole tunes</div>
+            <h3>The Standards</h3>
+            <p>The 100 tunes as charts. Each bar is coloured by its structure and filled in where your licks already cover it. Play along with the trio in any key.</p>
+            <a class="key-btn" href="#/tunes">Open the charts</a>
+          </div>
+          <div class="card">
             <div class="label">Works offline</div>
             <p style="margin: 6px 0 0">On the iPad, open this page in Safari, tap <b>Share → Add to Home Screen</b>. Jazzbug then opens full-screen and keeps working without Wi-Fi.</p>
           </div>
@@ -54,7 +60,8 @@
       </section>`,
     licks: () => window.JBLicks.renderLibrary(),
     lick: () => window.JBLicks.renderLick(),
-    tunes: soon('Tune charts', '2–3', 'Real Book page and coverage map for the 100 standards, with a button to open the tune in iReal Pro.'),
+    tunes: () => window.JBTunes.renderList(),
+    tune: () => window.JBTunes.renderTune(),
     grammar: soon('Grammar cards', 4, 'Library index cards for every skeleton and connection device, with generated exercises.'),
     create: soon('Your own lines', 5, 'Trade bars with the trio, record through iRig 2, and turn your takes into licks.'),
     check: () => window.JBCheck.render()
@@ -66,11 +73,14 @@
     const page = pages[name] || pages.home;
     if (window.JBCheck && window.JBCheck.leave) window.JBCheck.leave();
     if (window.JBLicks) window.JBLicks.leave();
+    if (window.JBTunes) window.JBTunes.leave();
     view.innerHTML = page();
-    const nav = name === 'lick' ? 'licks' : name;
+    const nav = name === 'lick' ? 'licks' : name === 'tune' ? 'tunes' : name;
     document.querySelectorAll('[data-route]').forEach((a) => a.classList.toggle('on', a.dataset.route === nav));
     if (name === 'check') window.JBCheck.mount(view);
-    if (name === 'licks') window.JBLicks.mountLibrary();
+    if (name === 'licks') window.JBLicks.mountLibrary(parts[1] ? decodeURIComponent(parts[1]) : null);
+    if (name === 'tunes') window.JBTunes.mountList();
+    if (name === 'tune') window.JBTunes.mountTune(decodeURIComponent(parts.slice(1).join('/')));
     if (name === 'lick') window.JBLicks.mountLick(decodeURIComponent(parts.slice(1).join('/')));
     view.focus({ preventScroll: true });
     window.scrollTo(0, 0);

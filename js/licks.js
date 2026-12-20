@@ -21,8 +21,10 @@
   function renderLibrary() {
     return `<div class="shelf" id="shelf"><div class="loading pencil">Loading the tapes…</div></div>`;
   }
-  async function mountLibrary() {
+  async function mountLibrary(struct) {
     const root = $('#shelf');
+    try { sessionStorage.removeItem('jbFrom'); } catch (e) {}
+    if (struct && D.STRUCTURES[struct]) { lib.fam = 'all'; lib.struct = struct; lib.status = 'all'; lib.q = ''; lib.show = 48; }
     let data;
     try { [data] = await Promise.all([D.licks(), loadProgress()]); } catch (e) { root.innerHTML = `<p class="readout">Could not load the licks: ${esc(e.message)}</p>`; return; }
     const all = data.licks;
@@ -98,15 +100,19 @@
 
   function renderLick() { return `<div class="lick" id="lick"><div class="loading pencil">Loading…</div></div>`; }
 
-  async function mountLick(id) {
+  async function mountLick(arg) {
     const root = $('#lick');
+    // "<id>@<pitch class>" opens the lick in that key (the tune page sends licks moved to the tune's spot)
+    const [id, keyArg] = String(arg).split('@');
+    let from = null;
+    try { from = JSON.parse(sessionStorage.getItem('jbFrom') || 'null'); } catch (e) {}
     let data;
     try { [data] = await Promise.all([D.licks(), loadProgress()]); } catch (e) { root.innerHTML = `<p class="readout">${esc(e.message)}</p>`; return; }
     const lick = data.byId[id];
     if (!lick) { root.innerHTML = `<p class="readout">This lick is not in the library any more. <a href="#/licks">Back to the shelf</a></p>`; return; }
     const p = prog(id);
     const orig = D.rootOf(lick.key);
-    cur = { lick, keyPc: p.key != null ? p.key : orig, tempo: p.tempo || Math.min(lick.tempo, 120), strokes: [] };
+    cur = { lick, keyPc: keyArg !== undefined && keyArg !== '' ? D.mod(+keyArg, 12) : p.key != null ? p.key : orig, tempo: p.tempo || Math.min(lick.tempo, 120), strokes: [] };
     try { cur.strokes = (await JBStore.get('notes', 'lick:' + id)) || []; } catch (e) {}
     try { const mix = await JBStore.get('settings', 'mix2'); if (mix) Object.assign(JBPlayer.vol, mix); } catch (e) {}
     try { const ig = await JBStore.get('settings', 'inGain2'); if (ig) JBInput.gain = Math.min(5, ig); } catch (e) {}
@@ -126,7 +132,7 @@
             <a class="key-btn small" href="#/lick/${encodeURIComponent(prev.id)}" aria-label="Previous lick">◀</a>
             <span class="label">${pos + 1} / ${list.length}</span>
             <a class="key-btn small" href="#/lick/${encodeURIComponent(next.id)}" aria-label="Next lick">▶</a>
-            <a class="key-btn small" href="#/licks">Shelf</a>
+            ${from ? `<a class="key-btn small" href="${esc(from.href)}">◂ ${esc(from.label)}</a>` : ''}<a class="key-btn small" href="#/licks">Shelf</a>
           </div>
 
           <div class="row" style="gap: 8px" id="stamps"></div>
@@ -643,7 +649,7 @@
       if (!t) return;
       if (t.dataset.menu) { if (!menuWas) $('#' + t.dataset.menu).classList.add('open'); return; }
       const id = t.id;
-      if (t.dataset.stamp) { const n = +t.dataset.stamp; saveProg(cur.lick.id, { level: prog(cur.lick.id).level === n ? n - 1 : n }); drawStamps(); }
+      if (t.dataset.stamp) { const n = +t.dataset.stamp; saveProg(cur.lick.id, { level: prog(cur.lick.id).level === n ? n - 1 : n, key: cur.keyPc }); /* the key it was stamped in counts for tune coverage */ drawStamps(); }
       else if (id === 'like') { saveProg(cur.lick.id, { like: !prog(cur.lick.id).like }); drawStamps(); }
       else if (t.dataset.key) { cur.keyPc = +t.dataset.key; saveProg(cur.lick.id, { key: cur.keyPc }); const was = JBPlayer.playing; layout(); if (was) play(); }
       else if (t.dataset.g) { ui.g[t.dataset.g] = !ui.g[t.dataset.g]; if (t.dataset.g === 'beat') layout(); else drawGrammar(); }
