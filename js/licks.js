@@ -43,7 +43,9 @@
       $('#fams').innerHTML = fams.map(([k, n, c]) => `<button class="chip ${lib.fam === k ? 'on' : ''}" data-fam="${k}" aria-pressed="${lib.fam === k}"><span class="sw" style="background:${c}"></span>${n}</button>`).join('');
       const structs = D.STRUCT_ORDER.filter((s) => lib.fam === 'all' || all.some((l) => l.structure === s && l.family === lib.fam));
       $('#filters').innerHTML = `<span class="label">Structure</span>
-        <select class="key-btn" id="struct"><option value="all">All structures</option>${structs.map((s) => `<option value="${s}" ${lib.struct === s ? 'selected' : ''}>${D.STRUCTURES[s]} (${all.filter((l) => l.structure === s).length})</option>`).join('')}</select>
+        <span class="tg"><button class="key-btn struct-btn" data-menu="structMenu" aria-haspopup="true">${lib.struct === 'all' ? 'All structures' : esc(D.STRUCTURES[lib.struct])} <span class="caret-i">▾</span></button>
+        <span class="tool-menu col down" id="structMenu">${[['all', 'All structures', all.filter((l) => lib.fam === 'all' || l.family === lib.fam).length]].concat(structs.map((s) => [s, D.STRUCTURES[s], all.filter((l) => l.structure === s).length]))
+          .map(([k, n, c]) => `<button class="menu-item ${lib.struct === k ? 'on' : ''}" data-struct="${k}">${esc(n)} <span class="menu-n">${c}</span></button>`).join('')}</span></span>
         <span class="divider"></span><span class="label">Status</span>
         ${[['all', 'All'], ['new', 'Not yet'], ['started', 'Stamped'], ['like', '♥ Liked']].map(([k, n]) => `<button class="chip small ${lib.status === k ? 'on' : ''}" data-status="${k}">${n}</button>`).join('')}`;
       const q = lib.q.trim().toLowerCase();
@@ -65,16 +67,25 @@
           <div class="side">${esc(l.variant)} · key ${l.keyName}</div>
         </a>`;
       }).join('') || '<p class="pencil">No tapes match.</p>';
-      $('#more').hidden = list.length <= lib.show;
-      $('#more').textContent = `More tapes (${list.length - lib.show} left)`;
+      // more tapes while some are left; once all are out the same button folds the shelf back
+      const left = list.length - lib.show;
+      $('#more').hidden = list.length <= 48;
+      $('#more').dataset.fold = left > 0 ? '' : '1';
+      $('#more').textContent = left > 0 ? `More tapes (${left} left)` : 'Show fewer';
     };
     root.addEventListener('click', (e) => {
-      const f = e.target.closest('[data-fam]'), s = e.target.closest('[data-status]');
+      const f = e.target.closest('[data-fam]'), s = e.target.closest('[data-status]'), st = e.target.closest('[data-struct]'), mb = e.target.closest('[data-menu]');
+      const menuWas = mb ? $('#' + mb.dataset.menu).classList.contains('open') : false;
+      root.querySelectorAll('.tool-menu.open').forEach((m) => m.classList.remove('open'));
+      if (mb) { if (!menuWas) $('#' + mb.dataset.menu).classList.add('open'); return; }
+      if (st) { lib.struct = st.dataset.struct; lib.show = 48; draw(); }
       if (f) { lib.fam = f.dataset.fam; lib.struct = 'all'; lib.show = 48; draw(); }
       if (s) { lib.status = s.dataset.status; lib.show = 48; draw(); }
-      if (e.target.id === 'more') { lib.show += 48; draw(); }
+      if (e.target.id === 'more') {
+        if (e.target.dataset.fold) { lib.show = 48; draw(); $('#tapes').scrollIntoView({ block: 'start' }); }
+        else { lib.show += 48; draw(); }
+      }
     });
-    root.addEventListener('change', (e) => { if (e.target.id === 'struct') { lib.struct = e.target.value; lib.show = 48; draw(); } });
     $('#q').addEventListener('input', (e) => { lib.q = e.target.value; lib.show = 48; draw(); });
     draw();
   }
@@ -619,7 +630,8 @@
       if (b == null) { ph.style.opacity = 0; document.querySelectorAll('.t-note.now').forEach((n) => n.classList.remove('now')); return; }
       const px = geo.x(b), sc = $('#tabScroll');
       ph.style.opacity = 0.85; ph.style.left = px + 'px';
-      if (sc.scrollWidth > sc.clientWidth + 2 && (px < sc.scrollLeft + 40 || px > sc.scrollLeft + sc.clientWidth - 80)) sc.scrollLeft = px - 120;
+      // a tab wider than the window glides along with the playhead, kept about a third of the way in
+      if (sc.scrollWidth > sc.clientWidth + 2) sc.scrollLeft = Math.max(0, Math.min(sc.scrollWidth - sc.clientWidth, px - sc.clientWidth * 0.35));
       let k = -1; cur.v.notes.forEach((n, i) => { if (n[1] <= b + 0.02) k = i; });
       document.querySelectorAll('.t-note').forEach((n) => n.classList.toggle('now', +n.dataset.i === k && b - cur.v.notes[k][1] < cur.v.notes[k][2] + 0.1));
     };
