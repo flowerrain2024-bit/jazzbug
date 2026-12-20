@@ -1,0 +1,84 @@
+// Jazzbug shell: routing, day/night theme, offline status.
+(function () {
+  'use strict';
+  const view = document.getElementById('view');
+  const themeBtn = document.getElementById('themeBtn');
+
+  // ---- theme ----
+  async function applyTheme(night) {
+    document.body.className = night ? 'night' : 'day';
+    themeBtn.textContent = night ? 'Day mode' : 'Night mode';
+    document.querySelector('meta[name=theme-color]').content = night ? '#1B1511' : '#EFE4CC';
+  }
+  themeBtn.addEventListener('click', async () => {
+    const night = document.body.className !== 'night';
+    applyTheme(night);
+    try { await JBStore.put('settings', 'night', night); } catch (e) { /* storage blocked: theme still works for this visit */ }
+  });
+  JBStore.get('settings', 'night').then((v) => applyTheme(!!v)).catch(() => {});
+
+  // ---- pages ----
+  const soon = (title, phase, text) => () => `
+    <section class="soon">
+      <div class="kicker">Coming in phase ${phase}</div>
+      <h1>${title}</h1>
+      <p class="tagline">${text}</p>
+    </section>`;
+
+  const pages = {
+    home: () => `
+      <section class="home">
+        <div>
+          <div class="kicker">Jazz guitar language · from real solos</div>
+          <h1 class="wordmark" aria-label="Jazzbug"><span class="jazz">JAZZ</span><span class="bug">BUG</span></h1>
+          <p class="tagline">A practice book of phrases lifted from the masters, set in tab, played by a trio, and ready in any key.</p>
+          <div class="stats">
+            <div><b style="color: var(--red)">90</b><span class="label">Licks</span></div>
+            <div><b>55</b><span class="label">From real solos</span></div>
+            <div><b>15</b><span class="label">Structures</span></div>
+            <div><b style="color: var(--blue)">100</b><span class="label">Standards</span></div>
+          </div>
+        </div>
+        <div class="cards">
+          <div class="card">
+            <div class="label">Phase 0 · foundation</div>
+            <h3>Check this iPad</h3>
+            <p>Before we build the practice screens, run the device check: drawing speed, the trio sound engine, your iRig 2, recording, and backups to iCloud Drive.</p>
+            <a class="key-btn red" href="#/check">Run device check</a>
+          </div>
+          <div class="card">
+            <div class="label">Works offline</div>
+            <p style="margin: 6px 0 0">On the iPad, open this page in Safari, tap <b>Share → Add to Home Screen</b>. Jazzbug then opens full-screen and keeps working without Wi-Fi.</p>
+          </div>
+        </div>
+      </section>`,
+    licks: soon('Cassette wall', 2, 'Every lick as a cassette: the stripe is its structure family, the stamp is your progress.'),
+    tunes: soon('Tune charts', '2–3', 'Real Book page and coverage map for the 100 standards, with a button to open the tune in iReal Pro.'),
+    grammar: soon('Grammar cards', 4, 'Library index cards for every skeleton and connection device, with generated exercises.'),
+    create: soon('Your own lines', 5, 'Trade bars with the trio, record through iRig 2, and turn your takes into licks.'),
+    check: () => window.JBCheck.render()
+  };
+
+  function route() {
+    const name = (location.hash.replace(/^#\/?/, '') || 'home').split('/')[0];
+    const page = pages[name] || pages.home;
+    if (window.JBCheck && window.JBCheck.leave) window.JBCheck.leave();
+    view.innerHTML = page();
+    document.querySelectorAll('[data-route]').forEach((a) => a.classList.toggle('on', a.dataset.route === name));
+    if (name === 'check') window.JBCheck.mount(view);
+    view.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', route);
+  route();
+
+  // ---- offline (service worker) ----
+  const flag = document.getElementById('offlineFlag');
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => {
+      flag.textContent = 'Ready offline'; flag.classList.add('ok');
+    }).catch((e) => { flag.textContent = 'Offline not available: ' + e.message; });
+  } else {
+    flag.textContent = 'Offline needs https';
+  }
+})();

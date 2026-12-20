@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jazzbug</title>
+<meta name="theme-color" content="#EFE4CC">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Jazzbug">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Playfair+Display:ital,wght@1,900&family=Oswald:wght@400;600&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Courier+Prime:wght@400;700&family=Caveat:wght@500;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="day">
+<div class="grain" aria-hidden="true"></div>
+<header class="top">
+  <nav class="nav" aria-label="Main">
+    <a href="#/home" data-route="home">Home</a>
+    <a href="#/licks" data-route="licks">Licks</a>
+    <a href="#/tunes" data-route="tunes">Tunes</a>
+    <a href="#/grammar" data-route="grammar">Grammar</a>
+    <a href="#/create" data-route="create">Create</a>
+  </nav>
+  <div class="top-right">
+    <a class="key-btn" href="#/check" data-route="check">Device check</a>
+    <button class="key-btn" id="themeBtn" type="button">Night mode</button>
+  </div>
+</header>
+<div class="rule-double" aria-hidden="true"></div>
+<main id="view" tabindex="-1"></main>
+<footer class="foot">
+  <span>Phrases from the Weimar Jazz Database, Jazzomat Research Project, HfM Franz Liszt Weimar · ODbL 1.0</span>
+  <span id="offlineFlag" class="flag">Checking offline…</span>
+</footer>
+<script src="js/store.js"></script>
+<script src="js/check.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
