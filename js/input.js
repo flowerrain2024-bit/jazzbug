@@ -1,6 +1,7 @@
 // Jazzbug guitar input (iRig 2): live waveform, level and headphone monitoring.
 // Same rules the device check proved on the iPad: prefer the non-built-in input, fresh audio engine
 // after the mic opens, guitar arrives on the left channel only -> mix to mono, Safari needs a path to the output.
+// This is the plain path of build 0.1.1 (no extra gain, filter or limiter), restored at the player's request.
 (function () {
   'use strict';
   const BUILTIN = /^(ipad|iphone)\b|built-?in|内建|内置|default/i;
@@ -27,8 +28,6 @@
   const Input = {
     get on() { return !!st; },
     monitor: true,
-    gain: 1, onGain: null,
-    setGain(v) { Input.gain = v; if (st && st.vol) st.vol.gain.setTargetAtTime(v, JBAudio.ctx().currentTime, 0.02); },
     async start(canvas, label, levelEl) {
       if (st) return;
       if (window.JBPlayer && JBPlayer.playing) JBPlayer.stop();
@@ -44,27 +43,14 @@
       const an = ac.createAnalyser(); an.fftSize = 2048;
       const mute = ac.createGain(); mute.gain.value = 0;
       const mon = ac.createGain();
-      // guitar level: low cut (rumble), the player's volume, then a soft clip so peaks round off.
-      // No compressor: its make-up gain lifts the quiet hum and can start a feedback loop through the iRig.
-      const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 70;
-      const vol = ac.createGain(); vol.gain.value = Input.gain;
-      const lim = ac.createWaveShaper(); const curve = new Float32Array(1024);
-      for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(2 * x); }   // with the 0.5 in front: gain 1 for normal playing, rounds off above full scale
-      const pre = ac.createGain(); pre.gain.value = 0.5;
-      lim.curve = curve;
       const name = stream.getAudioTracks()[0].label || 'input';
       const builtin = BUILTIN.test(name);
-      // the monitor fades in over a second so a feedback loop is caught before it gets loud
-      mon.gain.setValueAtTime(0, ac.currentTime);
-      if (Input.monitor && !builtin) mon.gain.setTargetAtTime(1, ac.currentTime + 0.2, 0.3);
-      const raw = ac.createAnalyser(); raw.fftSize = 2048; mono.connect(raw); raw.connect(mute);
-      const rbuf = new Float32Array(raw.fftSize);
-      mono.connect(hp); hp.connect(vol); vol.connect(pre); pre.connect(lim); lim.connect(an); an.connect(mute); mute.connect(ac.destination); lim.connect(mon); mon.connect(ac.destination);
+      mon.gain.value = Input.monitor && !builtin ? 1 : 0;
+      mono.connect(an); an.connect(mute); mute.connect(ac.destination); mono.connect(mon); mon.connect(ac.destination);
       const buf = new Float32Array(an.fftSize), g = canvas.getContext('2d');
       label.textContent = builtin ? '● iPad microphone (plug in the iRig)' : '● ' + name;
       label.style.color = builtin ? '#E0A040' : '#A9BC5A';
-      let raf = 0, loudSince = 0;
-      Input.feedback = false;
+      let raf = 0;
       const draw = () => {
         an.getFloatTimeDomainData(buf);
         const W = canvas.width, H = canvas.height;
@@ -77,31 +63,13 @@
         rms = Math.sqrt(rms / W);
         const db = 20 * Math.log10(rms || 1e-9);
         levelEl.textContent = rms ? Math.round(db) + ' dB' : '— dB';
-        // feedback guard. The iRig 2 shares the iPad's headphone jack for input and output, so the guitar we
-        // send back can leak into the input and run away as a roar. A real guitar decays; a loop holds the raw
-        // input loud. If the raw input stays above -14 dB for 0.4 s while we monitor, monitoring goes off.
-        raw.getFloatTimeDomainData(rbuf);
-        let rr = 0; for (let i = 0; i < rbuf.length; i += 4) rr += rbuf[i] * rbuf[i];
-        rr = Math.sqrt(rr / (rbuf.length / 4));
-        if (rr > 0.2 && Input.monitor && !builtin) { if (!loudSince) loudSince = performance.now(); } else loudSince = 0;
-        if (loudSince && performance.now() - loudSince > 400) {
-          loudSince = 0;
-          Input.setMonitor(false);
-          Input.feedback = true;
-          label.textContent = '● Feedback: headphone sound turned off. Lower the iPad volume or iRig gain, then Hear: ON'; label.style.color = '#E0A040';
-          if (Input.onFeedback) Input.onFeedback();
-        }
         if (ac.state !== 'running') ac.resume().catch(() => {});
         raf = requestAnimationFrame(draw);
       };
       draw();
-      st = { stop: () => { cancelAnimationFrame(raf); try { src.disconnect(); mono.disconnect(); hp.disconnect(); vol.disconnect(); pre.disconnect(); lim.disconnect(); mon.disconnect(); raw.disconnect(); } catch (e) {} stream.getTracks().forEach((t) => t.stop()); }, mon, vol, builtin };
+      st = { stop: () => { cancelAnimationFrame(raf); try { src.disconnect(); mono.disconnect(); mon.disconnect(); } catch (e) {} stream.getTracks().forEach((t) => t.stop()); }, mon, builtin };
     },
-    onFeedback: null,
-    setMonitor(on) {
-      Input.monitor = on;
-      if (st && st.mon) { const ac = JBAudio.ctx(); st.mon.gain.cancelScheduledValues(ac.currentTime); st.mon.gain.setValueAtTime(st.mon.gain.value, ac.currentTime); if (on && !st.builtin) st.mon.gain.setTargetAtTime(1, ac.currentTime, 0.3); else st.mon.gain.setValueAtTime(0, ac.currentTime); }
-    },
+    setMonitor(on) { Input.monitor = on; if (st && st.mon) st.mon.gain.value = on && !st.builtin ? 1 : 0; },
     stop() { if (st && st.stop) st.stop(); st = null; }
   };
   window.JBInput = Input;

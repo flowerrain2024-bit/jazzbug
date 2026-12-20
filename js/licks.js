@@ -98,7 +98,6 @@
     cur = { lick, keyPc: p.key != null ? p.key : orig, tempo: p.tempo || Math.min(lick.tempo, 120), strokes: [] };
     try { cur.strokes = (await JBStore.get('notes', 'lick:' + id)) || []; } catch (e) {}
     try { const mix = await JBStore.get('settings', 'mix'); if (mix) Object.assign(JBPlayer.vol, mix); } catch (e) {}
-    try { const ig = await JBStore.get('settings', 'inGain2'); if (ig) JBInput.gain = ig; } catch (e) {}
     const fam = D.FAMILIES[lick.family];
     const list = data.licks.filter((l) => l.structure === lick.structure);
     const pos = list.indexOf(lick);
@@ -170,7 +169,6 @@
             <div style="flex: none; width: 190px"><div class="in-k">INPUT · iRIG 2</div><div class="in-s" id="inLabel">Off</div></div>
             <canvas id="inWave" width="800" height="44" aria-label="Live input waveform"></canvas>
             <span class="mono" id="inLevel" style="width: 64px">— dB</span>
-            <label class="in-vol"><span>Guitar <b id="inGainV">×${JBInput.gain.toFixed(1)}</b></span><input type="range" id="inGain" min="0.25" max="4" step="0.05" value="${JBInput.gain}" aria-label="Guitar input volume"></label>
             <button class="key-btn small dark" id="inBtn">Listen</button>
             <button class="key-btn small dark" id="monBtn">Hear: ON</button>
           </section>
@@ -645,13 +643,10 @@
       syncTransport();
     });
     root.addEventListener('input', (e) => {
-      if (e.target.id === 'inGain') { JBInput.setGain(+e.target.value); $('#inGainV').textContent = '×' + (+e.target.value).toFixed(1); JBStore.put('settings', 'inGain2', JBInput.gain).catch(() => {}); return; }
       const r = e.target.closest('[data-vol]'); if (!r) return;
       JBPlayer.setVol(r.dataset.vol, +r.value);
       JBStore.put('settings', 'mix', JBPlayer.vol).catch(() => {});
     });
-    JBInput.onFeedback = () => { if ($('#tPlay')) syncTransport(); };
-    JBInput.onGain = (g) => { const r = $('#inGain'); if (r) { r.value = g; $('#inGainV').textContent = '×' + g.toFixed(1); } JBStore.put('settings', 'inGain2', g).catch(() => {}); };
     $('#tempoR').addEventListener('change', (e) => setTempo(+e.target.value));
     $('#tempoR').addEventListener('input', (e) => { $('#bpm').textContent = e.target.value; });
     // pencil
