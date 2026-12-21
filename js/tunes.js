@@ -50,12 +50,10 @@
   const CLS = ['n', 'h', 'p'];
 
   // the tune's key; 13 charts have none, so take the last structure's key centre
+  // an empty key in the iReal charts means C major
   function tuneKey(t) {
-    if (t.key) return { pc: D.rootOf(t.key), minor: /min$/.test(t.key) };
-    const s = t.structures[t.structures.length - 1];
-    const pc = s ? D.rootOf(s.key) : D.rootOf(t.bars[0][0][0]);
-    const tail = t.bars.slice(-2).flat();
-    return { pc, minor: tail.some(([c]) => D.rootOf(c) === pc && D.quality(c) === 'min') || (s && s.id === 'ii-V-i') };
+    const k = t.key || 'C';
+    return { pc: D.rootOf(k), minor: /min$/.test(k) };
   }
   const keyName = (pc, minor) => D.spell(pc, minor ? pc + 3 : pc) + (minor ? 'm' : '');
 
@@ -165,7 +163,8 @@
     try { saved = await JBStore.get('settings', 'tune:' + id); } catch (e) {}
     try { const mix = await JBStore.get('settings', 'mix2'); if (mix) Object.assign(JBPlayer.vol, mix); } catch (e) {}
     try { const ig = await JBStore.get('settings', 'inGain2'); if (ig) JBInput.gain = Math.min(5, ig); } catch (e) {}
-    const keyPc = saved && saved.key != null ? saved.key : orig.pc;
+    // before 0.5 a chart without a key had a guessed original key: a key saved then is not kept
+    const keyPc = saved && saved.key != null && (t.key || saved.k2) ? saved.key : orig.pc;
     st = { t, data, orig, keyPc, shift: D.mod(keyPc - orig.pc, 12), numerals: !!(saved && saved.numerals), tempo: (saved && saved.tempo) || TEMPO[t.style] || 140, countIn: true, segs: barSegs(t), bar: -1, chorus: 1,
       view: (saved && saved.view) || 'chart', soloI: (saved && saved.soloI) || 0, soloTempo: null, loop: null, solos: null, playView: null };
     const c0 = coverage(t, st.shift);
@@ -237,7 +236,7 @@
   }
 
   function save() {
-    JBStore.put('settings', 'tune:' + st.t.id, { key: st.keyPc, tempo: st.tempo, numerals: st.numerals, view: st.view, soloI: st.soloI }).catch(() => {});
+    JBStore.put('settings', 'tune:' + st.t.id, { key: st.keyPc, k2: 1, tempo: st.tempo, numerals: st.numerals, view: st.view, soloI: st.soloI }).catch(() => {});
   }
 
   // ---------- chord text ----------
@@ -294,7 +293,7 @@
     syncTransport();
   }
 
-  // ---------- melody: the head from your own Guitar Pro files, via the private bundle (never on the public site) ----------
+  // ---------- melody: the head as a lead sheet in standard notation, from the private bundle (never on the public site) ----------
   let privP = null;
   const loadPrivate = () => (privP = privP || JBStore.get('bundles', 'private').then(async (r) => {
     if (!r || !r.blob) return null;
@@ -308,21 +307,33 @@
     privP = Promise.resolve(j);
   }
 
-  // the melody in the current key, fingered for guitar, with the chart's chords
-  function melodyLine() {
+  // the notation in the key you pick (the bundle says how far its lead sheet sits from the chart's key)
+  function melodyScore() {
     const m = st.melody; if (!m) return null;
-    if (m.cacheKey === st.keyPc) return m.line;
-    const t = st.t, bpb = t.beatsPerBar;
-    let sh = st.shift > 6 ? st.shift - 12 : st.shift;
-    const ps = m.notes.map((n) => n[0] + sh);
-    if (Math.min(...ps) < 47) sh += 12; else if (Math.max(...ps) > 86) sh -= 12;
-    const pitches = m.notes.map((n) => n[0] + sh), fing = D.finger(pitches);
-    const chords = [];
-    t.bars.forEach((bar, i) => { let b = i * bpb; bar.forEach(([sym, beats]) => { chords.push([ascii(sym), b, beats]); b += beats; }); });
-    const line = { bpb, chords, choruses: [0], end: t.bars.length * bpb, formBars: t.bars.length,
-      notes: m.notes.map((n, i) => [pitches[i], n[1], n[2], fing[i][0], fing[i][1]]) };
-    m.cacheKey = st.keyPc; m.line = line;
-    return line;
+    if (m.cacheKey !== st.keyPc) {
+      let sh = D.mod((m.transpose || 0) + st.shift, 12); if (sh > 6) sh -= 12;
+      m.r = JBNotation.build(m, sh); m.cacheKey = st.keyPc;
+    }
+    return m.r;
+  }
+  const melBar = () => st.melody.time[0] * 4 / st.melody.time[1];
+  // what plays: the head as written out (repeats, endings, D.C.), or the bars you loop
+  function melodyLine() {
+    const r = melodyScore(); if (!r) return null;
+    const m = st.melody, bpb = melBar();
+    let pd, pickup = 0;
+    if (st.loop) pd = r.playData([[r.barStarts[st.loop[0]], st.loop[1] + 1 < r.barStarts.length ? r.barStarts[st.loop[1] + 1] : m.len]]);
+    else { pd = r.playData(m.order); pickup = m.partial || 0; }
+    // written beats to played beats: 1, or 2 where a lead sheet is in 6/8 against a chart in 3/4 (All Blues)
+    const c = m.chorus, f = c && c.fit >= 0.9 && c.scale !== 1 ? 1 / c.scale : 1;
+    const end = (pd.total - pickup) * f;
+    const bar = bpb * f, pb = bar % st.t.beatsPerBar === 0 ? st.t.beatsPerBar : bar;
+    // the pickup sounds in the count-in and then at the end of each time through, unless the last bar already has it written out
+    const endHas = pickup > 0 && pd.notes.some((n) => (n.t - pickup) * f >= end - pickup * f - 1e-6);
+    const notes = pd.notes.filter((n) => !(endHas && n.t < pickup - 1e-6)).map((n) => [n.m, (n.t - pickup) * f, n.d * f, 0, 0, 0, n.k]);
+    const chords = pd.chords.map(([ch, t, d]) => [ch, Math.max(0, t - pickup) * f, (d - Math.max(0, pickup - t)) * f]).filter((x) => x[2] > 1e-6);
+    if (!chords.length) return null;
+    return { bpb: pb, notes, chords, end, marks: pd.marks.map((x) => (x - pickup) * f / pb) };
   }
 
   async function drawMelody() {
@@ -331,13 +342,15 @@
       chart.innerHTML = '<div class="loading pencil">Loading the melody…</div>'; side.innerHTML = '';
       const p = await loadPrivate();
       if (!st || st.view !== 'melody') return;
-      st.melody = p ? (p.melodies[st.t.id] ? { ...p.melodies[st.t.id] } : null) : 'none';
+      const x = p && p.melodies[st.t.id];
+      st.melody = !p ? 'none' : x && x.items ? { ...x } : x ? 'old' : null;
     }
-    if (st.melody === 'none' || !st.melody) {
-      const has = st.melody !== 'none';
-      chart.innerHTML = `<div class="tn-empty"><div class="tn-empty-h">${has ? 'No melody yet' : 'Melody'}</div>
-        <p>${has ? 'Your private bundle has no Guitar Pro melody for this tune.' : 'Melodies come from your own Guitar Pro files, in a private bundle that stays on this device and never goes on the public site.'}</p>
-        <p style="margin-top: 14px"><label class="key-btn" style="display: inline-flex; align-items: center; cursor: pointer">${has ? 'Import a newer bundle' : 'Import private bundle'}<input type="file" id="privFile" accept=".json,application/json" hidden></label></p>
+    if (typeof st.melody === 'string' || !st.melody) {
+      const why = { none: ['Melody', 'The head comes as a lead sheet from your private bundle. It stays on this device and never goes on the public site.', 'Import private bundle'],
+        old: ['A newer bundle is needed', 'This bundle is the old Guitar Pro one. The melody is now a lead sheet in standard notation: import the new bundle.', 'Import the new bundle'] }[st.melody]
+        || ['No melody yet', 'Your private bundle has no lead sheet for this tune.', 'Import a newer bundle'];
+      chart.innerHTML = `<div class="tn-empty"><div class="tn-empty-h">${why[0]}</div><p>${why[1]}</p>
+        <p style="margin-top: 14px"><label class="key-btn" style="display: inline-flex; align-items: center; cursor: pointer">${why[2]}<input type="file" id="privFile" accept=".json,application/json" hidden></label></p>
         <p class="small" style="margin-top: 10px">File: iCloud Drive › Jazzbug › 私人资料包 › jazzbug-private.json</p>
         <p class="readout small" id="privMsg"></p></div>`;
       side.innerHTML = '';
@@ -347,15 +360,54 @@
       });
       return;
     }
-    const s = melodyLine(), m = st.melody;
-    chart.innerHTML = `<div class="solo-head"><span class="solo-name">The head</span><span class="dim">in ${esc(NAT[st.keyPc] + (st.orig.minor ? ' minor' : ''))} · one chorus of ${s.formBars} bars · ${esc(m.source)}</span><span class="real-st">YOUR FILE</span></div>
-      <div class="solo-tab" id="soloTab">${tabRows(s)}</div>`;
-    st.noteEls = null;
-    side.innerHTML = `${loopBlk(0, 'tune')}
+    const m = st.melody, r = melodyScore();
+    chart.innerHTML = `<div class="solo-head"><span class="solo-name">The head</span><span class="dim">in ${esc(r.keyName.replace('b', '♭').replace('#', '♯') + (r.key.mode === 'min' ? ' minor' : ''))} · ${m.time[0]}/${m.time[1]} · lead sheet, ${esc(m.version)} version</span><span class="real-st">YOUR FILE</span></div>
+      <div class="staff" id="staff"></div>`;
+    const el = $('#staff'), w = el.clientWidth;
+    ABCJS.renderAbc(el, r.abc, {
+      add_classes: true, staffwidth: Math.max(480, w - 24), scale: 1, paddingleft: 0, paddingright: 0, paddingtop: 4, selectionColor: 'currentColor',
+      clickListener: (abcElem, tuneNo, classes) => { const mm = /abcjs-mm(\d+)/.exec(classes || ''); if (mm) tapBar(+mm[1]); }
+    });
+    st.noteEls = [...el.querySelectorAll('.abcjs-note.abcjs-v0')];
+    st.noteK = -1;
+    markLoop();
+    const year = (m.copyright || '').match(/\d{4}/);
+    side.innerHTML = `${loopBlk(m.partial ? 1 : 0, 'head')}
       <div class="side-blk small" style="line-height: 1.55"><div class="label">Demo</div>
-        The guitar track plays the melody with the trio, in the key you pick; turn it off to play it yourself. Fingering by Jazzbug.</div>
-      <div class="side-blk small" style="line-height: 1.55"><div class="label">Source</div>${esc(m.source)}${m.track ? ` · track “${esc(m.track)}”` : ''}<br>From your private bundle, on this device only.</div>`;
+        The guitar track plays the head with the trio, in the key you pick, with the repeats and endings as written. Turn it off to play it yourself.</div>
+      <div class="side-blk small" style="line-height: 1.55"><div class="label">Source</div>${esc(m.title)} · ${esc(m.composer)}${year ? ' · © ' + year[0] : ''}<br>Lead sheet from openbook (${esc(m.version)} version), in your private bundle, on this device only.</div>`;
     syncTransport();
+  }
+  // tap a bar to loop it, tap another to loop the bars between, tap inside the loop to clear it
+  function tapBar(bar) {
+    const L = st.loop;
+    st.loop = !L ? [bar, bar] : L[0] === L[1] && bar !== L[0] ? [Math.min(bar, L[0]), Math.max(bar, L[0])] : bar >= L[0] && bar <= L[1] ? null : [bar, bar];
+    const was = JBPlayer.playing && st.playView === 'solo';
+    if (st.view === 'melody') { markLoop(); $('#side .side-blk').outerHTML = loopBlk(st.melody.partial ? 1 : 0, 'head'); } else drawLine();
+    if (was) playSolo();
+    syncTransport();
+  }
+  function markLoop() {
+    document.querySelectorAll('#staff .loop').forEach((x) => x.classList.remove('loop'));
+    if (!st.loop) return;
+    document.querySelectorAll('#staff [class*="abcjs-mm"]').forEach((x) => {
+      const mm = /abcjs-mm(\d+)/.exec(x.getAttribute('class')); if (mm && +mm[1] >= st.loop[0] && +mm[1] <= st.loop[1]) x.classList.add('loop');
+    });
+  }
+  function melNow(b) {
+    const s = st.melLine; if (!s || !st.noteEls) return;
+    let lo = 0, hi = s.notes.length - 1, k = -1;
+    while (lo <= hi) { const mi = (lo + hi) >> 1; if (s.notes[mi][1] <= b + 0.02) { k = mi; lo = mi + 1; } else hi = mi - 1; }
+    if (k === st.noteK) return;
+    document.querySelectorAll('#staff .now').forEach((x) => x.classList.remove('now'));
+    st.noteK = k;
+    if (k < 0) return;
+    const els = s.notes[k][6].map((i) => st.noteEls[i]).filter(Boolean);
+    els.forEach((x) => x.classList.add('now'));
+    if (els[0]) {
+      const mn = $('#tnMain'), rr = els[0].getBoundingClientRect(), mr = mn.getBoundingClientRect();
+      if (rr.top < mr.top + 40 || rr.bottom > mr.bottom - 40) mn.scrollTop += rr.top - mr.top - mr.height * 0.3;
+    }
   }
 
   // ---------- master solos: the whole Weimar transcription in tab, played with the trio ----------
@@ -396,7 +448,7 @@
     syncTransport();
   }
   const loopBlk = (b0, what) => `<div class="side-blk"><div class="label">Loop</div>
-    <p class="small" style="margin: 0">${st.loop ? `Bars ${st.loop[0] - b0 + 1}–${st.loop[1] - b0 + 1} <button class="key-btn small" id="loopClear" style="margin-left: 6px">Whole ${what}</button>` : 'Tap a bar to loop it; tap another to loop the bars between.'}</p></div>`;
+    <p class="small" style="margin: 0">${st.loop ? `${st.loop[0] === st.loop[1] ? 'Bar ' + (st.loop[0] - b0 + 1) : `Bars ${st.loop[0] - b0 + 1}–${st.loop[1] - b0 + 1}`} <button class="key-btn small" id="loopClear" style="margin-left: 6px">Whole ${what}</button>` : 'Tap a bar to loop it; tap another to loop the bars between.'}</p></div>`;
 
   // tab rows for a line {notes [pitch, beat, length, string, fret, octave?], chords, bpb, choruses, end}
   function tabRows(s) {
@@ -440,6 +492,7 @@
   const drawLine = () => (st.view === 'melody' ? drawMelody() : drawSolo());
 
   function soloNow(b) {
+    if (st.view === 'melody') { melNow(b); st.chorusM = b < st.lastB ? (st.chorusM || 1) + 1 : st.chorusM || 1; st.lastB = b; $('#chorusN').textContent = st.chorusM; return; }
     const s = line(); if (!s || !$('#soloTab')) return;
     if (!st.noteEls) { st.noteEls = {}; document.querySelectorAll('#soloTab .sn').forEach((e) => { st.noteEls[e.dataset.i] = e; }); }
     // the last note that has started
@@ -457,21 +510,27 @@
       const m = $('#tnMain'), rr = row.getBoundingClientRect(), mr = m.getBoundingClientRect();
       if (rr.top < mr.top + 10 || rr.bottom > mr.bottom - 10) m.scrollTop += rr.top - mr.top - mr.height * 0.25;
     }
-    if (st.view === 'melody') { st.chorusM = b < st.lastB ? (st.chorusM || 1) + 1 : st.chorusM || 1; st.lastB = b; $('#chorusN').textContent = st.chorusM; return; }
     const c = chorusOf(s, b);
     $('#chorusN').textContent = c || '–';
   }
 
   function playSolo() {
     const s = line(); if (!s) return;
+    if (st.view === 'melody') {
+      st.melLine = s; st.chorusM = 1; st.lastB = -1e9;
+      JBPlayer.play({ notes: s.notes, chords: s.chords }, {
+        tempo: st.tempo, loop: true, countIn: st.countIn, style: st.t.style, feel: EVEN.has(st.t.style) ? 'EVEN' : 'SWING', bpb: s.bpb, startB: 0, endB: s.end,
+        marks: s.marks, ending: NAT[st.keyPc] + (st.orig.minor ? 'm6' : '6')
+      });
+      st.playView = 'solo'; st.noteK = -1;
+      return;
+    }
     const bpb = s.bpb, [b0, b1] = soloRange(s);
     const a = (st.loop ? st.loop[0] : b0) * bpb, b = (st.loop ? st.loop[1] + 1 : b1) * bpb;
     const notes = s.notes.filter((n) => n[1] >= a - 1e-6 && n[1] < b);
-    const mel = st.view === 'melody';
-    st.chorusM = 1; st.lastB = -1e9;
     JBPlayer.play({ notes, chords: s.chords }, {
-      tempo: mel ? st.tempo : st.soloTempo, loop: true, countIn: st.countIn, style: st.t.style, feel: mel ? (EVEN.has(st.t.style) ? 'EVEN' : 'SWING') : s.feel === 'SWING' ? 'SWING' : 'EVEN', bpb, startB: a, endB: b,
-      marks: mel ? st.t.sections.map((x) => x.bar) : s.choruses.map((x) => x / bpb), ending: mel ? NAT[st.keyPc] + (st.orig.minor ? 'm6' : '6') : s.chords[s.chords.length - 1][0]
+      tempo: st.soloTempo, loop: true, countIn: st.countIn, style: st.t.style, feel: s.feel === 'SWING' ? 'SWING' : 'EVEN', bpb, startB: a, endB: b,
+      marks: s.choruses.map((x) => x / bpb), ending: s.chords[s.chords.length - 1][0]
     });
     /* after play(): starting stops the last run, and that clears these */
     st.playView = 'solo'; st.noteK = -1; st.rowNow = null;
@@ -602,18 +661,12 @@
     JBPlayer.onStop = () => {
       if (!st || !$('#tPlay')) return;
       st.bar = -1; const o = document.querySelector('.tb.now'); if (o) o.classList.remove('now');
-      document.querySelectorAll('#soloTab .now').forEach((x) => x.classList.remove('now'));
+      document.querySelectorAll('#soloTab .now, #staff .now').forEach((x) => x.classList.remove('now'));
       st.playView = null; st.noteK = -1; st.rowNow = null; syncTransport();
     };
     root.addEventListener('click', (e) => {
       const hitBar = e.target.closest('.bar-hit');
-      if (hitBar) {
-        // tap a bar to loop it, tap another to loop the bars between, tap inside the loop to clear it
-        const bar = +hitBar.dataset.bar, L = st.loop;
-        st.loop = !L ? [bar, bar] : L[0] === L[1] && bar !== L[0] ? [Math.min(bar, L[0]), Math.max(bar, L[0])] : bar >= L[0] && bar <= L[1] ? null : [bar, bar];
-        const was = JBPlayer.playing && st.playView === 'solo';
-        drawLine(); if (was) playSolo(); syncTransport(); return;
-      }
+      if (hitBar) { tapBar(+hitBar.dataset.bar); return; }
       const t = e.target.closest('button, a');
       const menuWas = t && t.dataset.menu ? $('#' + t.dataset.menu).classList.contains('open') : false;
       root.querySelectorAll('.tool-menu.open').forEach((m) => m.classList.remove('open'));
