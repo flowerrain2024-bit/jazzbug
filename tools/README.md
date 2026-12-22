@@ -68,3 +68,10 @@ readable reading of the timing; playback keeps the transcribed times.
 The grammar cards write their exercises in the browser. `JBPhrase.device()` is the same rule set as `device()` in
 `build_licks.py`: change both together. A cell is searched between two chord tones, named by those rules, and shapes
 that occur in the real licks are preferred.
+
+## Your own licks (Create page)
+
+`js/analyse.js` gives a lick you recorded or wrote the same grammar and contour marks as the shelf. It mirrors `analyse()` in
+`build_licks.py`: change both together. `js/pitch.js` reads single notes from the guitar input and places them on the beat; it
+is tested against a simulated plucked string only. Takes, their sound and own licks stay on the device (IndexedDB); the backup
+file holds the licks and the tab of the takes, not the sound.

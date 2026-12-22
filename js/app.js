@@ -18,13 +18,6 @@
   JBStore.get('settings', 'night').then((v) => applyTheme(!!v)).catch(() => {});
 
   // ---- pages ----
-  const soon = (title, phase, text) => () => `
-    <section class="soon">
-      <div class="kicker">Coming in phase ${phase}</div>
-      <h1>${title}</h1>
-      <p class="tagline">${text}</p>
-    </section>`;
-
   const pages = {
     home: () => `
       <section class="home">
@@ -59,6 +52,12 @@
             <a class="key-btn" href="#/grammar">Open the cards</a>
           </div>
           <div class="card">
+            <div class="label">Your own lines</div>
+            <h3>The Tape Room</h3>
+            <p>Record over the trio or trade fours with it. Your playing comes back as tab, and the good bars become licks on your shelf.</p>
+            <a class="key-btn" href="#/create">Start a take</a>
+          </div>
+          <div class="card">
             <div class="label">Works offline</div>
             <p style="margin: 6px 0 0">On the iPad, open this page in Safari, tap <b>Share → Add to Home Screen</b>. Jazzbug then opens full-screen and keeps working without Wi-Fi.</p>
           </div>
@@ -69,7 +68,7 @@
     tunes: () => window.JBTunes.renderList(),
     tune: () => window.JBTunes.renderTune(),
     grammar: () => (location.hash.split('/')[2] ? window.JBGrammar.renderCard() : window.JBGrammar.renderDrawer()),
-    create: soon('Your own lines', 5, 'Trade bars with the trio, record through iRig 2, and turn your takes into licks.'),
+    create: () => window.JBCreate.render(),
     check: () => window.JBCheck.render()
   };
 
@@ -81,6 +80,7 @@
     if (window.JBLicks) window.JBLicks.leave();
     if (window.JBTunes) window.JBTunes.leave();
     if (window.JBGrammar) window.JBGrammar.leave();
+    if (window.JBCreate) window.JBCreate.leave();
     view.innerHTML = page();
     const nav = name === 'lick' ? 'licks' : name === 'tune' ? 'tunes' : name;
     document.querySelectorAll('[data-route]').forEach((a) => a.classList.toggle('on', a.dataset.route === nav));
@@ -89,6 +89,7 @@
     if (name === 'tunes') window.JBTunes.mountList();
     if (name === 'tune') window.JBTunes.mountTune(decodeURIComponent(parts.slice(1).join('/')));
     if (name === 'grammar') { if (parts[1]) window.JBGrammar.mountCard(decodeURIComponent(parts[1])); else window.JBGrammar.mountDrawer(); }
+    if (name === 'create') window.JBCreate.mount(parts.slice(1).map(decodeURIComponent));
     if (name === 'lick') window.JBLicks.mountLick(decodeURIComponent(parts.slice(1).join('/')));
     view.focus({ preventScroll: true });
     window.scrollTo(0, 0);

@@ -147,15 +147,30 @@
     return Object.keys(c).sort((a, b) => c[b] - c[a]);
   }
   function title(lick) {
+    if (lick.name) return lick.name;
     const d = devices(lick).slice(0, 2);
     return CAP(lick.grammar.contour) + ' line' + (d.length ? ' · ' + d.join(', ') : '');
   }
 
   // ---- loading ----
-  let licksP = null, tunesP = null;
+  let licksP = null, tunesP = null, allP = null;
   const getJSON = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); });
   const Data = {
+    // the shelf: your own licks first, then the ones from the records
     licks() {
+      if (!allP) allP = Data.masters().then(async (d) => {
+        let mine = [];
+        try { mine = (await JBStore.entries('licks')).map(([, v]) => v).filter((v) => v.notes.length >= 3).sort((a, b) => b.created - a.created); } catch (e) {}
+        mine = mine.map((v) => { const l = JBAnalyse.lick(v); l.clarity = 1; l.keyName = FLAT[rootOf(l.key)]; return l; });
+        if (!mine.length) return d;
+        const all = Object.assign({}, d, { licks: mine.concat(d.licks), byId: Object.assign({}, d.byId) });
+        mine.forEach((l) => { all.byId[l.id] = l; });
+        return all;
+      }).catch((e) => { allP = null; throw e; });
+      return allP;
+    },
+    ownChanged() { allP = null; },
+    masters() {
       if (!licksP) licksP = getJSON('data/licks.json').then((d) => {
         const lv = { beginner: 0, intermediate: 1, advanced: 2 };
         // rhythm clarity: notes on beats and &s count fully, 16ths and 8th triplets half, other tuplets not at all.

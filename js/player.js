@@ -411,7 +411,10 @@
     // start loading the samples early (on page open) so Play starts at once
     load() { return samplesFor(Audio.ctx()).then(() => { Player.ready = true; }, () => {}); },
     // view: {notes, chords}; opts: {tempo, loop, countIn, feel, bpb, style, startB, endB, head, marks, intro, ending,
-    //        passes: [{notes, head, piano}] = a set list, one entry per time through, then the ending}
+    //        passes: [{notes, head, piano}] = a set list, one entry per time through, then the ending,
+    //        ask: {at: [beats of the form], notes(pass, beat)} = called just before each of these beats, returns what the guitar plays from there,
+    //        tape: {buffer, at, gain} = a recording, `at` = where beat 0 is in it, in seconds}
+    // clock: once the band is running, {t0: audio time of the first beat, spb, L, swing, end}
     play(v, opts) {
       Player.stop();
       const ac = Audio.ctx();
@@ -433,6 +436,8 @@
       if (Player.onBeat) Player.onBeat(null, 0);
       if (Player.onStop) Player.onStop();
     },
+    // one note on its own, to hear what you wrote
+    note(m) { const ac = Audio.ctx(), g = ac.createGain(); g.gain.value = Player.level('guitar'); g.connect(ac.destination); playPluck(ac, g, m, ac.currentTime + 0.01, 0.6, 0.9, 'gtr'); setTimeout(() => g.disconnect(), 1500); },
     // warm the pluck cache for a lick so the first notes are not late
     prepare(v) { const ac = Audio.ctx(); v.notes.forEach((n) => pluck(ac, n[0], 'gtr')); Player.load(); }
   };
@@ -497,15 +502,36 @@
       const P2 = Object.assign({}, P, { startB: endB - introL, head: false, seed: P.seed + 1 });
       buildPass(P2, 1, gst).forEach((e) => { if (e.k === 'd' && e.s === 'crash') return; fire(e, t0 + (e.b - introL) * spb); });
     }
+    Player.clock = { t0, spb, L, swing: sw, end: null };
     let loopN = 0, idx = 0, timer = 0, ev = passEvents(0), cutoff = Infinity;
+    // questions to the page: what does the guitar play from here on
+    const ask = opts.ask || null; let askPass = 0, askI = 0; const later = {};
+    const askNow = () => {
+      while (ask && t0 + (askPass * L + ask.at[askI] - startB) * spb < ac.currentTime + 0.35) {
+        let got = []; try { got = line(ask.notes(askPass, ask.at[askI]) || []); } catch (e) { console.error(e); }
+        if (askPass === loopN) ev = ev.slice(0, idx).concat(ev.slice(idx).concat(got).sort((a, b) => a.b - b.b)); else later[askPass] = (later[askPass] || []).concat(got);
+        if (++askI === ask.at.length) { askI = 0; askPass++; }
+      }
+    };
+    // a recording runs along, one stretch per time through
+    const tapes = [];
+    const tape = (n) => {
+      if (!opts.tape) return;
+      const { buffer, at, gain } = opts.tape, wait = Math.max(0, -(at + startB * spb)), off = Math.max(0, at + startB * spb), len = L * spb - wait; if (len <= 0 || off >= buffer.duration) return;
+      const node = ac.createBufferSource(), g = ac.createGain(), t = t0 + n * L * spb + wait; node.buffer = buffer; node.connect(g).connect(G.guitar);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain || 1, t + 0.008); g.gain.setValueAtTime(gain || 1, t + len - 0.01); g.gain.linearRampToValueAtTime(0, t + len);
+      node.start(t, off, len); tapes.push(node);
+    };
+    tape(0);
     const S2 = { loop: !!opts.loop || !!SL };
     function schedule() {
+      askNow();
       const horizon = ac.currentTime + 0.2;
       for (;;) {
         if (idx >= ev.length) {
           if (SL && loopN + 1 >= SL.length) { if (Player._end) finale(t0 + SL.length * L * spb); return; }
           if (!S2.loop) { if (ac.currentTime > t0 + (loopN + 1) * L * spb + 0.3) Player.stop(); return; }
-          idx = 0; loopN++; ev = passEvents(loopN);
+          idx = 0; loopN++; ev = passEvents(loopN); if (later[loopN]) { ev = ev.concat(later[loopN]).sort((a, b) => a.b - b.b); delete later[loopN]; } tape(loopN);
         }
         const e = ev[idx];
         const t = t0 + (loopN * L + e.b) * spb;
@@ -526,7 +552,7 @@
       raf = requestAnimationFrame(tick);
     };
     tick();
-    Player._stop = () => { clearInterval(timer); cancelAnimationFrame(raf); try { master.gain.setTargetAtTime(0, ac.currentTime, 0.03); setTimeout(() => master.disconnect(), 400); } catch (e) {} };
+    Player._stop = () => { clearInterval(timer); cancelAnimationFrame(raf); setTimeout(() => tapes.forEach((n) => { try { n.stop(); } catch (e) {} }), 200); try { master.gain.setTargetAtTime(0, ac.currentTime, 0.03); setTimeout(() => master.disconnect(), 400); } catch (e) {} };
     Player._setLoop = (on) => { S2.loop = on; };
     Player._end = () => {
       const now = ac.currentTime;
@@ -537,7 +563,7 @@
     // the band's last chord
     function finale(tEnd) {
       const now = ac.currentTime;
-      cutoff = tEnd;
+      cutoff = tEnd; Player.clock.end = tEnd;
       Player._end = null;
       const sym = opts.ending || chords[0][0];
       const r0 = D().rootOf(sym);

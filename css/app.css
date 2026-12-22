@@ -450,3 +450,28 @@ button.sec-l:disabled { cursor: default; opacity: 1; }
 .road { display: flex; flex-direction: column; justify-content: center; gap: 2px; width: 100%; min-height: 46px; padding: 4px 0; border: none; border-bottom: 1px dashed var(--rule); background: transparent; color: var(--ink); text-align: left; text-decoration: none; cursor: pointer; }
 .road b { font-size: 14px; }
 .road span:not(.sw) { font-size: 12px; color: var(--ink2); }
+/* create: the tape room */
+.tn-body.wide { display: block; }
+.rec-btn { margin-left: auto; align-self: center; }
+.jam-now.you .rec-btn { background: #F3E9D2; color: #1E1A16; border-color: #1E1A16; }
+.jam-now .rec-btn.red { border-color: var(--ink); }
+.menu-h { padding: 12px 16px 4px; }
+#overMenu { min-width: 280px; }
+.room-bars { border-top: 1px solid var(--rule); }
+.room-bars .tb { height: 58px; border-bottom: 1px solid var(--rule); }
+.name-in { width: 100%; max-width: 720px; padding: 0; border: none; border-bottom: 2px dashed var(--rule); border-radius: 0; background: transparent; color: var(--ink); }
+.name-in:focus { outline: none; border-bottom-color: var(--red); }
+.pad { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.pad-k { height: 44px; padding: 0; border: 2px solid var(--ink); border-radius: 4px; background: var(--paper); color: var(--ink); font-family: 'Courier Prime', monospace; font-weight: 700; font-size: 18px; }
+.pad-k:active { background: var(--rule); }
+.pad-k.on { background: var(--red); color: #F3E9D2; }
+.pad-k:disabled { opacity: .4; cursor: default; }
+.pad.pad3 { grid-template-columns: 1fr 1fr; }
+.pad3 .key-btn { justify-content: center; }
+.editing .bar-hit { cursor: cell; }
+.editing .sn { cursor: pointer; }
+.ssvg .sn.pick { fill: #F3E9D2; stroke: var(--red); stroke-width: 11px; }
+.ssvg .curs { fill: rgba(179, 38, 30, .16); stroke: var(--red); stroke-width: 2; pointer-events: none; }
+.road.on { background: var(--paper); box-shadow: inset 4px 0 0 var(--red); padding-left: 12px; }
+.t-key:disabled { opacity: .45; }
+.tn-side > .side-blk:first-child { border-top: none; padding-top: 0; }

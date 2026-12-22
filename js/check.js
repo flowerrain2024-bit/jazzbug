@@ -2,7 +2,7 @@
 // Each test writes a one-line result into `results`; "Copy report" collects them for Claude.
 (function () {
   'use strict';
-  const BUILD = '0.9.0'; // keep in step with sw.js VERSION
+  const BUILD = '1.0.0'; // keep in step with sw.js VERSION
   const results = {};
   let ctx = null;            // shared AudioContext (created on first tap — iOS rule)
   let stopFns = [];          // cleanup when leaving the page
@@ -439,13 +439,13 @@
     const data = await JBStore.makeBackup();
     const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
     const how = await saveFile(blob, 'jazzbug-backup-' + stamp() + '.json');
-    say('data', 'Backup with ' + data.progress.length + ' progress marks ' + how + '.' + (how === 'shared' ? '\nPick Save to Files › iCloud Drive › Jazzbug › 进度备份.' : ''));
+    say('data', 'Backup with ' + data.progress.length + ' progress marks, ' + data.licks.length + ' licks of your own and ' + data.takes.length + ' takes (tab only) ' + how + '.' + (how === 'shared' ? '\nPick Save to Files › iCloud Drive › Jazzbug › 进度备份.' : ''));
     record('data-backup', 'backup ' + how, 'ok');
   }
   async function restore(file) {
     try {
       const data = JSON.parse(await file.text());
-      const r = await JBStore.restoreBackup(data);
+      const r = await JBStore.restoreBackup(data); JBData.ownChanged();
       say('data', 'Restored ' + r.progress + ' progress marks from ' + file.name + '.'); setStamp('data', 'ok', 'RESTORED'); record('data-restore', 'restore ok (' + r.progress + ' marks)', 'ok');
     } catch (e) { say('data', 'Could not restore: ' + e.message); record('data-restore', 'restore failed: ' + e.message, 'bad'); }
   }
@@ -491,5 +491,5 @@
   }
   function leave() { stopFns.forEach((f) => { try { f(); } catch (e) {} }); stopFns = []; }
 
-  window.JBCheck = { render, mount, leave };
+  window.JBCheck = { saveFile, render, mount, leave };
 })();

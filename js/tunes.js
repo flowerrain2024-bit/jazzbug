@@ -28,7 +28,7 @@
     progress = {};
     try { (await JBStore.entries('progress')).forEach(([k, v]) => { progress[k] = v; }); } catch (e) {}
     if (licks !== ld) {
-      licks = ld; byStruct = {}; JBPhrase.learn(ld.licks);
+      licks = ld; byStruct = {}; JBPhrase.learn(ld.licks.filter((l) => !l.own));
       ld.licks.forEach((l) => { (byStruct[l.structure] = byStruct[l.structure] || []).push(l); });
     }
     return tunes;
@@ -464,11 +464,11 @@
   // strictly in time, with the rhythm under the strings; bars with very fast notes get a row of their own
   function tabRows(s, loop = st && st.loop) {
     const bpb = s.bpb, all = soloRange(s), [b0, b1] = s.show || all, pl = s.plan = s.plan || JBRhythm.plan(s.notes, bpb, all[0] * bpb, all[1] * bpb);
-    const W = 900, L = 30, full = W - L - 6, T0 = 52, SG = 16, yB = T0 + 5 * SG + 27, H = yB + 20;
+    const W = s.W || 900, L = 30, full = W - L - 6, T0 = 52, SG = 16, yB = T0 + 5 * SG + 27, H = yB + 20;
     const gap = {};   // the closest pair of notes in each bar, in beats
     pl.pos.forEach((p, i) => { if (i + 1 < pl.pos.length) { const k = Math.floor(p / bpb + 1e-6); gap[k] = Math.min(gap[k] || 9, pl.pos[i + 1] - p); } });
     const wide = (bar) => (gap[bar] || 9) * full / 2 / bpb < 17.5;
-    const formBar = (bar) => { const p = bar * bpb, c = chorusOf(s, p); return c ? Math.round((p - s.choruses[c - 1]) / bpb) + 1 : null; };
+    const formBar = (bar) => { if (s.through) return bar < 0 ? null : bar + 1; const p = bar * bpb, c = chorusOf(s, p); return c ? Math.round((p - s.choruses[c - 1]) / bpb) + 1 : null; };
     let ni = 0, h = '';
     for (let r = b0, perRow; r < b1; r += perRow) {
       perRow = wide(r) || (r + 1 < b1 && wide(r + 1)) ? 1 : 2;
@@ -499,7 +499,7 @@
       }
       (s.labels || []).forEach(([p, text, cls]) => { if (p >= a - 1e-6 && p < b - 1e-6) svg += `<text class="sl-t ${cls || ''}" x="${xx(p) + (cls === 'deg' ? 9 : -4)}" y="${T0 - 9}">${esc(text)}</text>`; });
       const cStart = s.choruses.length > 1 ? s.choruses.findIndex((q) => q >= a && q < b) : -1;
-      h += `<div class="srow" data-a="${a}" data-b="${b}">${cStart >= 0 ? `<span class="srow-c">Chorus ${cStart + 1}</span>` : ''}<svg viewBox="0 0 ${W} ${H}" class="ssvg">${svg}</svg></div>`;
+      h += `<div class="srow" data-a="${a}" data-b="${b}">${cStart >= 0 ? `<span class="srow-c">${s.through || 'Chorus'} ${cStart + 1}</span>` : ''}<svg viewBox="0 0 ${W} ${H}" class="ssvg">${svg}</svg></div>`;
     }
     return h;
   }
@@ -563,6 +563,16 @@
     st.t.bars.forEach((bar, i) => { let b = i * st.t.beatsPerBar; bar.forEach(([sym, d]) => { out.push([D.transposeChord(sym, st.shift, spellKey(st.segs[i])), b, d]); b += d; }); });
     return out;
   }
+  // the same for any tune and key, from the first bar of the form: what the Create page plays over
+  function backing(t, keyPc) {
+    const o = tuneKey(t), pc = keyPc == null ? o.pc : keyPc, sh = D.mod(pc - o.pc, 12), segs = barSegs(t), bpb = t.beatsPerBar, [F0, F1] = t.loop || [0, t.bars.length], chords = [];
+    for (let i = F0; i < F1; i++) {
+      const g = t.structures[segs[i]], sp = g ? D.mod(D.rootOf(g.key) + sh, 12) + (g.id === 'ii-V-i' ? 3 : 0) : pc + (o.minor ? 3 : 0); let b = (i - F0) * bpb;
+      t.bars[i].forEach(([sym, d]) => { chords.push([D.transposeChord(sym, sh, sp), b, d]); b += d; });
+    }
+    return { title: t.title, chords, bpb, L: (F1 - F0) * bpb, keyPc: pc, minor: o.minor, orig: o.pc, style: t.style, feel: EVEN.has(t.style) ? 'EVEN' : 'SWING', tempo: TEMPO[t.style] || 140, marks: t.sections.map((s) => s.bar - F0).filter((b) => b >= 0),
+      segs: t.structures.map((g) => ({ id: g.id, keyPc: D.mod(D.rootOf(g.key) + sh, 12), a: g.start - F0 * bpb, z: g.end - F0 * bpb })), ending: NAT[pc] + (o.minor ? 'm6' : '6') };
+  }
   // what repeats every chorus, in beats: without a verse, an intro or a tag
   const formOf = () => (st.t.loop || [0, st.t.bars.length]).map((b) => b * st.t.beatsPerBar);
   const tuneEnd = () => st.t.bars.length * st.t.beatsPerBar;
@@ -571,7 +581,7 @@
     if (!st.fit || st.fit.key !== st.keyPc) {
       const chords = tuneChords(), bpb = st.t.beatsPerBar;
       const all = JBImprov.placements(licks.licks, chords, bpb, tuneEnd());
-      st.fit = { key: st.keyPc, chords, all, mine: all.filter((x) => prog(x.l.id).level > 0), guide: JBImprov.guideLine(chords, bpb) };
+      st.fit = { key: st.keyPc, chords, all, mine: all.filter((x) => x.l.own || prog(x.l.id).level > 0), guide: JBImprov.guideLine(chords, bpb) };
     }
     return st.fit;
   }
@@ -617,7 +627,7 @@
         || `<p class="small" style="margin: 0">${bpb === 4 ? 'None of these licks fits the changes here.' : `The shelf has no licks in ${st.t.time} that fit this tune, so ${joined ? 'the whole line is written by Jazzbug' : 'the guide tones stand alone'}.`}</p>`}
       ${picked.length ? '<button class="key-btn" data-reroll="1">New chorus</button>' : ''}
       ${joined ? '<button class="key-btn" data-rejoin="1">New joints</button>' : ''}
-      <div class="side-blk small" style="line-height: 1.55"><div class="label">How it works</div>${joined ? '<span style="color: var(--blue)">Blue numbers</span> are written by Jazzbug: they lead from the last note of one lick into the first note of the next, using the moves on the grammar cards. Play the licks you know and make your own way across the blue.</div>' : `A lick stands only where the tune has the same chords, beat for beat. Guide tones fill the bars between. <b>My licks</b> are the ones you have stamped.</div>`}`
+      <div class="side-blk small" style="line-height: 1.55"><div class="label">How it works</div>${joined ? '<span style="color: var(--blue)">Blue numbers</span> are written by Jazzbug: they lead from the last note of one lick into the first note of the next, using the moves on the grammar cards. Play the licks you know and make your own way across the blue.</div>' : `A lick stands only where the tune has the same chords, beat for beat. Guide tones fill the bars between. <b>My licks</b> are the ones you have stamped and the ones you made.</div>`}`
       : `<div class="label">Guide tones</div>
       <p class="small" style="margin: 0; line-height: 1.55">The 3rd or 7th of every chord, moving as little as possible from one chord to the next. Play it as written, then add your own rhythm, then notes in between.</p>`)
       + loopBlk(0, 'tune') + '<div class="side-blk small" style="line-height: 1.55"><div class="label">Demo</div>The guitar track plays the line with the trio. Turn it off to play it yourself.</div>';
@@ -667,7 +677,8 @@
       ${row('Your solo choruses', `<button class="key-btn small" data-solos="-1" aria-label="One chorus less">−</button><b class="jam-n">${s.solos}</b><button class="key-btn small" data-solos="1" aria-label="One chorus more">+</button>`)}
       ${row('Trading fours', yn('trade', s.trade, 'On', 'Off'))}
       ${row('Band solos, you comp', yn('comp', s.comp, 'On', 'Off'))}
-      ${row('Head', yn('head', s.head && canHead, 'Band', 'You', !canHead))}</div>`;
+      ${row('Head', yn('head', s.head && canHead, 'Band', 'You', !canHead))}</div>
+      <div class="side-blk"><a class="key-btn small" href="#/create/over/${encodeURIComponent(st.t.id)}" style="justify-content: center">Record yourself on this tune</a></div>`;
     st.jam = null; jamStage();
     syncTransport();
   }
@@ -722,7 +733,7 @@
 
   function lickRow(l, pc, note, lead) {
     const p = prog(l.id), fam = D.FAMILIES[l.family];
-    const dev = D.devices(l)[0] || l.grammar.contour + ' line';
+    const dev = l.name || D.devices(l)[0] || l.grammar.contour + ' line';
     return `<a class="sl" href="#/lick/${encodeURIComponent(l.id)}@${pc}" data-lick="1">
       <span class="mini-tape" aria-hidden="true"><span style="border-bottom-color:${fam.color}"></span></span>
       <span class="sl-t"><b>${esc(dev.charAt(0).toUpperCase() + dev.slice(1))}</b><span>${lead ? lead + ' · ' : ''}${esc(l.performer)} · ${esc(l.tune)}${note ? ' · ' + note : ''}</span></span>
@@ -903,5 +914,5 @@
     if (st) { JBPlayer.stop(); JBPlayer.onBeat = null; JBPlayer.onStop = null; JBInput.stop(); JBInput.onFeedback = null; JBInput.onGain = null; st = null; }
   }
 
-  window.JBTunes = { tabRows, transport, renderList, mountList, renderTune, mountTune, leave };
+  window.JBTunes = { backing, tabRows, transport, renderList, mountList, renderTune, mountTune, leave };
 })();

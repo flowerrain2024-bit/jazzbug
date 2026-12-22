@@ -5,7 +5,7 @@
   'use strict';
   const BUILTIN = /^(ipad|iphone)\b|built-?in|内建|内置|default/i;
   const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
-  let st = null;
+  let st = null, tapped = null;
 
   async function open() {
     const saved = await JBStore.get('settings', 'inputId').catch(() => '');
@@ -95,9 +95,21 @@
         raf = requestAnimationFrame(draw);
       };
       draw();
-      st = { stop: () => { cancelAnimationFrame(raf); try { src.disconnect(); mono.disconnect(); hp.disconnect(); vol.disconnect(); pre.disconnect(); lim.disconnect(); mon.disconnect(); raw.disconnect(); } catch (e) {} stream.getTracks().forEach((t) => t.stop()); }, mon, vol, builtin };
+      st = { stop: () => { cancelAnimationFrame(raf); try { src.disconnect(); mono.disconnect(); hp.disconnect(); vol.disconnect(); pre.disconnect(); lim.disconnect(); mon.disconnect(); raw.disconnect(); } catch (e) {} stream.getTracks().forEach((t) => t.stop()); }, mon, vol, builtin, mono, mute, name };
     },
     onFeedback: null,
+    get builtin() { return !!(st && st.builtin); },
+    // hands over the guitar as it comes in, block by block: onBlock(Float32Array, time of its first sample)
+    async tap(onBlock) {
+      const ac = JBAudio.ctx(); if (!st || !st.mono) throw new Error('The input is off.');
+      if (!ac.audioWorklet) throw new Error('This browser cannot record here.');
+      if (tapped !== ac) { await ac.audioWorklet.addModule('js/recorder-worklet.js'); tapped = ac; }
+      if (!st || !st.mono) throw new Error('The input was turned off.');
+      const node = new AudioWorkletNode(ac, 'jb-recorder', { channelCount: 1, channelCountMode: 'explicit' }), from = st.mono;
+      node.port.onmessage = (e) => onBlock(e.data.x, e.data.t);
+      from.connect(node); node.connect(st.mute);
+      return { ac, stop() { node.port.onmessage = null; try { from.disconnect(node); node.disconnect(); } catch (e) {} } };
+    },
     setMonitor(on) {
       Input.monitor = on;
       if (st && st.mon) { const ac = JBAudio.ctx(); st.mon.gain.cancelScheduledValues(ac.currentTime); st.mon.gain.setValueAtTime(st.mon.gain.value, ac.currentTime); if (on && !st.builtin) st.mon.gain.setTargetAtTime(1, ac.currentTime, 0.3); else st.mon.gain.setValueAtTime(0, ac.currentTime); }

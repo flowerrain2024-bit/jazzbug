@@ -29,11 +29,11 @@
     let data;
     try { [data] = await Promise.all([D.licks(), loadProgress()]); } catch (e) { root.innerHTML = `<p class="readout">Could not load the licks: ${esc(e.message)}</p>`; return; }
     const all = data.licks;
-    const players = new Set(all.map((l) => l.performer));
+    const own = all.filter((l) => l.own).length, players = new Set(all.filter((l) => !l.own).map((l) => l.performer));
     root.innerHTML = `
       <div class="shelf-head">
         <div>${from ? `<a class="key-btn small back-btn" href="${esc(from.href)}">◂ Back to ${esc(from.label)}</a>` : ''}<h1 class="page-title">The Lick Shelf</h1>
-        <p class="sub">${all.length} tapes lifted from ${players.size} players' real solos · stripe colour = structure family</p></div>
+        <p class="sub">${all.length - own} tapes lifted from ${players.size} players' real solos${own ? ` · ${own} of your own` : ''} · stripe colour = structure family</p></div>
         <label class="label search">Search player, tune or device
           <input type="search" id="q" placeholder="e.g. enclosure, Parker, Donna Lee" value="${esc(lib.q)}"></label>
       </div>
@@ -50,14 +50,14 @@
         <span class="tool-menu col down" id="structMenu">${[['all', 'All structures', all.filter((l) => lib.fam === 'all' || l.family === lib.fam).length]].concat(structs.map((s) => [s, D.STRUCTURES[s], all.filter((l) => l.structure === s).length]))
           .map(([k, n, c]) => `<button class="menu-item ${lib.struct === k ? 'on' : ''}" data-struct="${k}">${esc(n)} <span class="menu-n">${c}</span></button>`).join('')}</span></span>
         <span class="divider"></span><span class="label">Status</span>
-        ${[['all', 'All'], ['new', 'Not yet'], ['started', 'Stamped'], ['like', '♥ Liked']].map(([k, n]) => `<button class="chip small ${lib.status === k ? 'on' : ''}" data-status="${k}">${n}</button>`).join('')}`;
+        ${[['all', 'All'], ['new', 'Not yet'], ['started', 'Stamped'], ['like', '♥ Liked']].concat(own ? [['own', 'My own']] : []).map(([k, n]) => `<button class="chip small ${lib.status === k ? 'on' : ''}" data-status="${k}">${n}</button>`).join('')}`;
       const q = lib.q.trim().toLowerCase();
       const list = all.filter((l) => (lib.fam === 'all' || l.family === lib.fam) && (lib.struct === 'all' || l.structure === lib.struct))
-        .filter((l) => { const p = prog(l.id); return lib.status === 'all' || (lib.status === 'new' && !p.level) || (lib.status === 'started' && p.level) || (lib.status === 'like' && p.like); })
-        .filter((l) => !q || [l.performer, l.tune, D.STRUCTURES[l.structure], l.variant, D.devices(l).join(' '), l.grammar.contour].join(' ').toLowerCase().includes(q));
+        .filter((l) => { const p = prog(l.id); return lib.status === 'all' || (lib.status === 'new' && !p.level) || (lib.status === 'started' && p.level) || (lib.status === 'like' && p.like) || (lib.status === 'own' && l.own); })
+        .filter((l) => !q || [l.name || '', l.performer, l.tune, D.STRUCTURES[l.structure], l.variant, D.devices(l).join(' '), l.grammar.contour].join(' ').toLowerCase().includes(q));
       $('#tapes').innerHTML = list.slice(0, lib.show).map((l, i) => {
         const p = prog(l.id), fam = D.FAMILIES[l.family];
-        const dev = D.devices(l)[0] || l.grammar.contour + ' line';
+        const dev = l.name || D.devices(l)[0] || l.grammar.contour + ' line';
         return `<a class="tape" href="#/lick/${encodeURIComponent(l.id)}">
           <div class="tape-label">
             <div class="tape-top"><span>${esc(D.STRUCTURES[l.structure])}</span><span>${D.LEVEL_DOTS[l.level]}</span></div>
@@ -127,14 +127,14 @@
           ${from ? `<a class="key-btn small back-btn" href="${esc(from.href)}">◂ Back to ${esc(from.label)}</a>` : ''}
           <div class="lk-kicker"><span class="sw" style="background:${fam.color}"></span><span>${esc(fam.name)} · ${esc(D.STRUCTURES[lick.structure])} · ${esc(lick.variant)}</span><span class="dim">· Level ${D.LEVEL_DOTS[lick.level]} ${lick.level}</span></div>
           <h1 class="lk-title">${esc(D.title(lick))}</h1>
-          <p class="lk-sub"><b class="real">REAL SOLO</b> · ${esc(lick.performer)}, <i>${esc(lick.tune)}</i> · ${esc(D.INSTR[lick.instrument] || lick.instrument)}${lick.year ? ', ' + lick.year : ''} · original key ${lick.keyName}<span id="shownIn"></span>${octs ? ' · moved ' + (octs > 0 ? 'up' : 'down') + (Math.abs(octs) > 1 ? ` ${Math.abs(octs)} octaves` : ' an octave') + ' for guitar' : ''}</p>
+          <p class="lk-sub">${lick.own ? `<b class="real">YOUR OWN</b> · <i>${esc(lick.tune)}</i>` : `<b class="real">REAL SOLO</b> · ${esc(lick.performer)}, <i>${esc(lick.tune)}</i> · ${esc(D.INSTR[lick.instrument] || lick.instrument)}`}${lick.year ? ', ' + lick.year : ''} · original key ${lick.keyName}<span id="shownIn"></span>${octs ? ' · moved ' + (octs > 0 ? 'up' : 'down') + (Math.abs(octs) > 1 ? ` ${Math.abs(octs)} octaves` : ' an octave') + ' for guitar' : ''}</p>
         </div>
         <div class="lk-right">
           <div class="row" style="gap: 6px; justify-content: flex-end">
             <a class="key-btn small" href="#/lick/${encodeURIComponent(prev.id)}" aria-label="Previous lick">◀</a>
             <span class="label">${pos + 1} / ${list.length}</span>
             <a class="key-btn small" href="#/lick/${encodeURIComponent(next.id)}" aria-label="Next lick">▶</a>
-            <a class="key-btn small" href="#/licks">Shelf</a>
+            ${lick.own ? `<a class="key-btn small" href="#/create/lick/${encodeURIComponent(lick.id)}">Edit</a>` : ''}<a class="key-btn small" href="#/licks">Shelf</a>
           </div>
 
           <div class="row" style="gap: 8px" id="stamps"></div>

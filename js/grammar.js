@@ -46,7 +46,7 @@
   const pid = (name) => 'grammar:' + slug(name);
   const level = (id) => (progress[id] || { level: 0 }).level || 0;
   async function load() {
-    data = await D.licks(); P.learn(data.licks);
+    data = await D.masters(); P.learn(data.licks);
     progress = {};
     try { (await JBStore.entries('progress')).forEach(([k, v]) => { progress[k] = v; }); } catch (e) {}
   }
@@ -305,5 +305,5 @@
   }
   function leave() { if (st) { JBPlayer.stop(); JBPlayer.onBeat = null; JBPlayer.onStop = null; JBInput.stop(); JBInput.onFeedback = null; JBInput.onGain = null; st = null; } }
 
-  window.JBGrammar = { state: () => st, renderDrawer, mountDrawer, renderCard, mountCard, leave };
+  window.JBGrammar = { CHANGES, state: () => st, renderDrawer, mountDrawer, renderCard, mountCard, leave };
 })();
