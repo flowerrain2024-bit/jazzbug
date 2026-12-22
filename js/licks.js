@@ -112,7 +112,7 @@
     const lick = data.byId[id];
     if (!lick) { root.innerHTML = `<p class="readout">This lick is not in the library any more. <a href="#/licks">Back to the shelf</a></p>`; return; }
     const p = prog(id);
-    const orig = D.rootOf(lick.key);
+    const orig = D.rootOf(lick.key), octs = lick.octaveShift + D.shape(lick).o / 12;
     cur = { lick, keyPc: keyArg !== undefined && keyArg !== '' ? D.mod(+keyArg, 12) : p.key != null ? p.key : orig, tempo: p.tempo || Math.min(lick.tempo, 120), strokes: [] };
     try { cur.strokes = (await JBStore.get('notes', 'lick:' + id)) || []; } catch (e) {}
     try { const mix = await JBStore.get('settings', 'mix2'); if (mix) Object.assign(JBPlayer.vol, mix); } catch (e) {}
@@ -127,7 +127,7 @@
           ${from ? `<a class="key-btn small back-btn" href="${esc(from.href)}">◂ Back to ${esc(from.label)}</a>` : ''}
           <div class="lk-kicker"><span class="sw" style="background:${fam.color}"></span><span>${esc(fam.name)} · ${esc(D.STRUCTURES[lick.structure])} · ${esc(lick.variant)}</span><span class="dim">· Level ${D.LEVEL_DOTS[lick.level]} ${lick.level}</span></div>
           <h1 class="lk-title">${esc(D.title(lick))}</h1>
-          <p class="lk-sub"><b class="real">REAL SOLO</b> · ${esc(lick.performer)}, <i>${esc(lick.tune)}</i> · ${esc(D.INSTR[lick.instrument] || lick.instrument)}${lick.year ? ', ' + lick.year : ''} · original key ${lick.keyName}<span id="shownIn"></span>${lick.octaveShift ? ' · moved ' + (lick.octaveShift > 0 ? 'up' : 'down') + ' an octave for guitar' : ''}</p>
+          <p class="lk-sub"><b class="real">REAL SOLO</b> · ${esc(lick.performer)}, <i>${esc(lick.tune)}</i> · ${esc(D.INSTR[lick.instrument] || lick.instrument)}${lick.year ? ', ' + lick.year : ''} · original key ${lick.keyName}<span id="shownIn"></span>${octs ? ' · moved ' + (octs > 0 ? 'up' : 'down') + (Math.abs(octs) > 1 ? ` ${Math.abs(octs)} octaves` : ' an octave') + ' for guitar' : ''}</p>
         </div>
         <div class="lk-right">
           <div class="row" style="gap: 6px; justify-content: flex-end">

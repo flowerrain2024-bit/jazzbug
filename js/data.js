@@ -62,51 +62,74 @@
 
   // ---- guitar ----
   const OPEN = [64, 59, 55, 50, 45, 40]; // string 1..6
-  function finger(ps) {
-    const cands = ps.map((p) => {
-      const c = [];
-      for (let s = 0; s < 6; s++) { const f = p - OPEN[s]; if (f >= 0 && f <= 20) c.push([s + 1, f]); }
-      return c.length ? c : [[1, Math.max(0, p - 64)]];
+  const TOP = 17;                        // highest fret a lick may use before it drops an octave
+  // how close a hand position (its lowest fret) sits to a root on the low strings: best under the index or middle finger
+  function nearRoot(pos, rootPc) {
+    let best = 2;
+    [[5, 0], [4, 0], [3, 0.3]].forEach(([s, extra]) => {
+      [[0, 0], [1, 0], [3, 0.4], [4, 0.5], [2, 0.6]].forEach(([k, c]) => { if (mod(OPEN[s] + pos + k, 12) === rootPc) best = Math.min(best, c + extra); });
     });
-    const own = (f) => (f === 0 ? 0.25 : 0) + Math.max(0, f - 12) * 0.35;
-    let cost = cands[0].map((c) => own(c[1]));
-    const back = [];
-    for (let i = 1; i < ps.length; i++) {
-      const nc = [], nb = [];
-      cands[i].forEach(([s2, f2]) => {
-        let best = 1e9, bj = 0;
-        cands[i - 1].forEach(([s1, f1], j) => {
-          let c = cost[j];
-          if (f1 && f2) { const jump = Math.abs(f2 - f1); c += jump <= 3 ? 0 : (jump - 3) * 1.2; } else if (f1 || f2) c += 0.3;
-          c += Math.abs(s2 - s1) * 0.15 + (s1 === s2 && f1 === f2 && ps[i] !== ps[i - 1] ? 0.5 : 0);
-          if (c < best) { best = c; bj = j; }
-        });
-        nc.push(best + own(f2)); nb.push(bj);
-      });
-      cost = nc; back.push(nb);
-    }
-    let j = cost.indexOf(Math.min(...cost));
-    const path = [j];
-    for (let k = back.length - 1; k >= 0; k--) { j = back[k][j]; path.push(j); }
-    path.reverse();
-    return path.map((k, i) => cands[i][k]);
+    return best;
+  }
+  // Fingering in boxes: the whole lick stays in one 5-fret position near the root of its first chord. The hand moves only
+  // when the notes do not fit, as few times and as little as possible, and then where a chord changes or there is time.
+  // notes: [[pitch, beat, length]], chords: [[symbol, beat, beats, lead-in?]] -> [[string 1-6, fret]]
+  function finger(notes, chords) {
+    const home = chords.find((c) => !c[3]) || chords[0], rootPc = rootOf(home[0]);
+    const posCost = [];
+    for (let p = 1; p <= 18; p++) posCost[p] = 0.25 * nearRoot(p, rootPc) + Math.max(0, p - 9) * 0.12;
+    const hist = [];
+    notes.forEach(([m, beat], i) => {
+      const cur = [], prev = hist[i - 1], before = i ? notes[i - 1] : null;
+      const late = i && !chords.some((c) => c[1] > before[1] + 1e-6 && c[1] <= beat + 1e-6) && beat - before[1] < 0.99;
+      for (let p = 1; p <= 18; p++) {
+        for (let s = 0; s < 6; s++) {
+          const f = m - OPEN[s];
+          if (!((f >= p && f <= p + 4) || (f === 0 && p === 1)) || f > 22) continue;
+          const own = posCost[p] + (f === p + 4 ? 0.15 : 0);
+          if (!i) { cur.push({ p, s, f, c: own, from: null }); continue; }
+          let best = null, bc = Infinity;
+          prev.forEach((q) => {
+            const mv = Math.abs(p - q.p);
+            const c = q.c + Math.abs(s - q.s) * 0.05 + (mv ? 100 + mv * 3 + (late ? 4 : 0) : 0);
+            if (c < bc) { bc = c; best = q; }
+          });
+          cur.push({ p, s, f, c: bc + own, from: best });
+        }
+      }
+      hist.push(cur);
+    });
+    let q = hist[hist.length - 1].reduce((x, y) => (y.c < x.c ? y : x));
+    const out = [];
+    for (; q; q = q.from) out.push([q.s + 1, q.f]);
+    return out.reverse();
   }
 
-  // A lick shown in another key: notes, chords and fingering move; degrees stay.
+  // the lick's own shape, in its original key; a line that runs past the top frets drops an octave
+  function shape(lick) {
+    if (!lick.shape) {
+      const hi = Math.max(...lick.notes.map((n) => n[0])), lo = Math.min(...lick.notes.map((n) => n[0]));
+      const o = hi > OPEN[0] + TOP && lo - 12 >= OPEN[5] ? -12 : 0;
+      lick.shape = { o, gtr: finger(lick.notes.map((n) => [n[0] + o, n[1], n[2]]), lick.chords) };
+    }
+    return lick.shape;
+  }
+
+  // A lick shown in another key: the same shape slides along the neck; degrees stay.
   function view(lick, keyPc) {
-    const orig = rootOf(lick.key);
-    let t = mod(keyPc - orig, 12); if (t > 6) t -= 12;
-    let ps = lick.notes.map((n) => n[0] + t);
-    const lo = Math.min(...ps), hi = Math.max(...ps);
-    let o = 0;
-    while (lo + o < 40) o += 12;
-    while (hi + o > 84 && lo + o - 12 >= 40) o -= 12;
-    ps = ps.map((p) => p + o);
-    return {
-      t, keyPc, notes: lick.notes.map((n, i) => [ps[i], n[1], n[2]]),
-      chords: lick.chords.map((c) => [transposeChord(c[0], t, keyPc), c[1], c[2], c[3] ? 1 : 0]),   // c[3]: lead-in chord before the structure
-      gtr: t === 0 && o === 0 ? lick.gtr : finger(ps)
-    };
+    let t = mod(keyPc - rootOf(lick.key), 12); if (t > 6) t -= 12;
+    const base = shape(lick), frets = base.gtr.map((g) => g[1]);
+    const lo = Math.min(...frets), hi = Math.max(...frets);
+    // slide the short way, else the long way round; only a shape that fits neither way is fingered again
+    const slide = t === 0 ? 0 : [t, t > 0 ? t - 12 : t + 12].find((x) => lo + x >= 1 && hi + x <= TOP);
+    const chords = lick.chords.map((c) => [transposeChord(c[0], t, keyPc), c[1], c[2], c[3] ? 1 : 0]);   // c[3]: lead-in chord before the structure
+    let move = base.o + (slide === undefined ? t : slide), gtr = null;
+    if (slide === undefined) {
+      const ps = lick.notes.map((n) => n[0] + move);
+      if (Math.min(...ps) < OPEN[5]) move += 12; else if (Math.max(...ps) > OPEN[0] + TOP && Math.min(...ps) - 12 >= OPEN[5]) move -= 12;
+      gtr = finger(lick.notes.map((n) => [n[0] + move, n[1], n[2]]), chords);
+    } else gtr = base.gtr.map(([s, f]) => [s, f + slide]);
+    return { t, keyPc, notes: lick.notes.map((n) => [n[0] + move, n[1], n[2]]), chords, gtr };
   }
 
   // ---- descriptions ----
@@ -143,7 +166,7 @@
     },
     tunes() { if (!tunesP) tunesP = getJSON('data/tunes.json'); return tunesP; },
     FAMILIES, STRUCTURES, STRUCT_ORDER, INSTR, LEVEL_DOTS, FLAT, SHARP, CT, GUIDE,
-    rootOf, quality, spell, transposeChord, degree, finger, view, devices, title, mod,
+    rootOf, quality, spell, transposeChord, degree, finger, shape, view, devices, title, mod,
     pretty: (s) => String(s).replace(/b(\d)/g, '♭$1').replace(/#(\d)/g, '♯$1')
   };
   window.JBData = Data;

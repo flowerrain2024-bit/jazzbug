@@ -1,5 +1,5 @@
 """Build data/licks.json: master licks from the Weimar Jazz Database, one structure each,
-with phrase-grammar analysis and a guitar fingering.
+with phrase-grammar analysis. The app works out the guitar fingering (js/data.js, finger).
 
 Usage: python -I tools/build_licks.py <wjazzd.db> <out licks.json> [report.txt]
 
@@ -115,7 +115,6 @@ def chord_at(evs, pos):
     return None
 
 # ----------------------------------------------------------------------------- guitar
-OPEN = [64, 59, 55, 50, 45, 40]   # string 1 (high E) .. string 6 (low E)
 LOW, HIGH = 40, 84   # E2 .. C6 (20th fret, high E string)
 
 
@@ -129,42 +128,6 @@ def fit_range(ps):
         s -= 12
     return s, lo + s >= LOW and hi + s <= HIGH
 
-
-def finger(ps):
-    """dynamic programming over (string, fret) choices; prefers one hand position, small shifts, frets 1-12."""
-    cands = []
-    for p in ps:
-        c = [(s + 1, p - OPEN[s]) for s in range(6) if 0 <= p - OPEN[s] <= 20]
-        cands.append(c or [(1, max(0, p - 64))])
-
-    def own(f):
-        return (0.25 if f == 0 else 0) + max(0, f - 12) * 0.35
-
-    INF = 1e9
-    cost = [own(f) for _, f in cands[0]]
-    back = []
-    for i in range(1, len(ps)):
-        nc, nb = [], []
-        for s2, f2 in cands[i]:
-            best, bj = INF, 0
-            for j, (s1, f1) in enumerate(cands[i - 1]):
-                c = cost[j]
-                if f1 and f2:
-                    jump = abs(f2 - f1)
-                    c += 0 if jump <= 3 else (jump - 3) * 1.2
-                elif f1 or f2:
-                    c += 0.3
-                c += abs(s2 - s1) * 0.15 + (0.5 if s1 == s2 and f1 == f2 and ps[i] != ps[i - 1] else 0)
-                if c < best:
-                    best, bj = c, j
-            nc.append(best + own(f2)); nb.append(bj)
-        cost, back = nc, back + [nb]
-    j = min(range(len(cost)), key=cost.__getitem__)
-    path = [j]
-    for nb in reversed(back):
-        j = nb[j]; path.append(j)
-    path.reverse()
-    return [list(cands[i][k]) for i, k in enumerate(path)]
 
 # ----------------------------------------------------------------------------- grammar
 
@@ -410,7 +373,6 @@ for c in pick:
             evs.append({'root': e['root'], 'q': e['q'], 'start': a0, 'beats': a1 - a0, 'sym': e['sym'],
                         'lead': e['start'] - origin < s_start})
     g = analyse(ln, evs, bpb)
-    gtr = finger([x['p'] for x in ln])
     nbars = math.ceil((max(x['pos'] + x['dur'] for x in ln)) / bpb)
     level = 'advanced' if c['nps'] > 7 or info['tempo'] > 240 else 'intermediate' if c['nps'] > 4.5 or info['tempo'] > 170 else 'beginner'
     a, b = c['idx'][0], c['idx'][-1]
@@ -422,7 +384,7 @@ for c in pick:
         'style': info['style'], 'level': level, 'beatsPerBar': bpb, 'bars': max(1, nbars),
         'chords': [[disp(e['sym']), e['start'], e['beats']] + ([1] if e['lead'] else []) for e in evs],
         'notes': [[x['p'], x['pos'], x['dur']] for x in ln],
-        'gtr': gtr, 'octaveShift': c['shift'] // 12,
+        'octaveShift': c['shift'] // 12,
         'grammar': g,
     })
 

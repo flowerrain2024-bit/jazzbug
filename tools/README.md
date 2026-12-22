@@ -37,7 +37,6 @@ id          stable: wjd:<Performer>_<Title>:<first note>-<last note>   (WJD note
 structure   variant  family  key (key centre)  level (beginner / intermediate / advanced, a label only)
 chords      [[symbol, startBeat, beats]]      beats from the bar line of the structure's first bar
 notes       [[midi, startBeat, beats]]        pickups have negative start
-gtr         [[string 1-6, fret]]              one fingering per note (dynamic programming, one hand position preferred)
 octaveShift octaves moved to fit the guitar (E2–C6); 0 for most licks
 grammar     deg      degree of each note against its chord (1 b9 9 #9 b3 3 11 #11 b5 5 b13 6 13 b7 7 ...)
             ct       1 = chord tone
