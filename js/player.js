@@ -246,7 +246,7 @@
     const sw = Y.swing ? (style === 'ballad' ? 0.67 : swingRatio(tempo)) : 0.5;
     const warp = (p) => { const b = Math.floor(p + 1e-9), f = p - b; return b + (f < 0.5 ? f * sw / 0.5 : sw + (f - 0.5) * (1 - sw) / 0.5); };
     const at = (b) => warp(b) - startB;
-    const head = P.head && n === 0;
+    const head = P.heads ? P.heads[n] : P.head && n === 0;
     const bars = []; for (let b = startB; b < endB; b += bpb) bars.push(b);
     const lastBar = endB - bpb;
     const marks = new Set((P.marks || []).map((m) => m * bpb));
@@ -410,7 +410,8 @@
     },
     // start loading the samples early (on page open) so Play starts at once
     load() { return samplesFor(Audio.ctx()).then(() => { Player.ready = true; }, () => {}); },
-    // view: {notes, chords}; opts: {tempo, loop, countIn, feel, bpb, style, startB, endB, head, marks, intro, ending}
+    // view: {notes, chords}; opts: {tempo, loop, countIn, feel, bpb, style, startB, endB, head, marks, intro, ending,
+    //        passes: [{notes, head, piano}] = a set list, one entry per time through, then the ending}
     play(v, opts) {
       Player.stop();
       const ac = Audio.ctx();
@@ -453,8 +454,16 @@
     const gst = { bass: null, voice: null, skipDown: false };
     // transcribed notes: only a straight eighth upbeat is swung; triplets and sixteenths stay where they were written
     const gw = (p) => { const b = Math.floor(p + 1e-9), f = p - b; return Math.abs(f - 0.5) < 0.02 ? b + sw : p; };
-    const guitar = v.notes.map((n) => ({ b: gw(n[1]) - startB, k: 'g', m: n[0], d: n[2] }));
-    const passEvents = (n) => buildPass(P, n, gst).concat(guitar).sort((a, b) => a.b - b.b);
+    const line = (notes) => notes.map((n) => ({ b: gw(n[1]) - startB, k: 'g', m: n[0], d: n[2] }));
+    const guitar = line(v.notes);
+    // a set list (opts.passes) gives every time through the form its own guitar line, and may leave the piano out
+    const SL = opts.passes || null;
+    if (SL) P.heads = SL.map((p) => !!p.head);
+    const passEvents = (n) => {
+      if (!SL) return buildPass(P, n, gst).concat(guitar).sort((a, b) => a.b - b.b);
+      const ev = buildPass(P, n, gst);
+      return (SL[n].piano === false ? ev.filter((e) => e.k !== 'p') : ev).concat(line(SL[n].notes || [])).sort((a, b) => a.b - b.b);
+    };
 
     // mixer
     const master = ac.createGain(); master.gain.value = 0.9;
@@ -489,11 +498,12 @@
       buildPass(P2, 1, gst).forEach((e) => { if (e.k === 'd' && e.s === 'crash') return; fire(e, t0 + (e.b - introL) * spb); });
     }
     let loopN = 0, idx = 0, timer = 0, ev = passEvents(0), cutoff = Infinity;
-    const S2 = { loop: !!opts.loop };
+    const S2 = { loop: !!opts.loop || !!SL };
     function schedule() {
       const horizon = ac.currentTime + 0.2;
       for (;;) {
         if (idx >= ev.length) {
+          if (SL && loopN + 1 >= SL.length) { if (Player._end) finale(t0 + SL.length * L * spb); return; }
           if (!S2.loop) { if (ac.currentTime > t0 + (loopN + 1) * L * spb + 0.3) Player.stop(); return; }
           idx = 0; loopN++; ev = passEvents(loopN);
         }
@@ -511,7 +521,7 @@
       const el = (ac.currentTime - t0) / spb;
       if (Player.onBeat) {
         if (el < 0) Player.onBeat(el < -introL ? null : endB + el, el < -introL ? Math.ceil(-el - introL) : 0, el >= -introL);
-        else if (el * spb < cutoff - t0) Player.onBeat(startB + (S2.loop ? el % L : Math.min(el, L)), 0, false);
+        else if (el * spb < cutoff - t0) Player.onBeat(startB + (S2.loop ? el % L : Math.min(el, L)), 0, false, Math.floor(el / L));
       }
       raf = requestAnimationFrame(tick);
     };
@@ -522,7 +532,11 @@
       const now = ac.currentTime;
       if (now < t0) return Player.stop();
       const el = (now + 0.1 - t0) / spb;
-      const tEnd = t0 + Math.ceil(el / bpb) * bpb * spb;
+      finale(t0 + Math.ceil(el / bpb) * bpb * spb);
+    };
+    // the band's last chord
+    function finale(tEnd) {
+      const now = ac.currentTime;
       cutoff = tEnd;
       Player._end = null;
       const sym = opts.ending || chords[0][0];
@@ -530,7 +544,7 @@
       fire({ k: 'p', v: voiceLead(sym, null).concat([60 + r0 > 66 ? 48 + r0 : 60 + r0]), vel: 0.5, d: 3 / spb * 1 }, tEnd);
       if (S) { bassNote(ac, G.bass, S, 28 + D().mod(r0 - 4, 12), tEnd, 0.7, 3); drum(ac, G.drums, S, 'crash', tEnd, 0.6); drum(ac, G.drums, S, 'kick', tEnd, 0.5); }
       setTimeout(() => { if (Player._stop && cutoff === tEnd) Player.stop(); }, (tEnd - now + 3.2) * 1000);
-    };
+    }
   }
   window.JBPlayer = Player;
 })();

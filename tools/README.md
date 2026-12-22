@@ -25,6 +25,8 @@ python -I tools/build_licks.py <wjazzd.db> data/licks.json [report.txt]
   and in WJD every 12-bar chorus split into bars 1–4, 5–8, 9–12.
 - `build_tunes.py` — `data/tunes.json`: per tune the sections, the bars (`[chord, beats]` per bar),
   the structure segments on the beat timeline (`start`/`end` in beats from bar 1) and the coverage share.
+  Plain repeats are written out. The source drops D.C. / D.S. jumps, so `FORM` rebuilds seven tunes; `loop`
+  = [first, last) bar of what repeats every chorus, without a verse, an intro or a tag (`TAIL`).
 - `build_licks.py` — `data/licks.json`: one lick = one annotated WJD phrase (or part of it) playing
   through one structure segment (at most 4 bars; static areas 2 bars). Candidates are scored on how well
   they fill the segment, chord tones on strong beats, speed and guitar range; overlaps are removed and the

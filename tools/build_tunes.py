@@ -48,6 +48,35 @@ def bars_of(chords, bpb, prev):
     return out, prev
 
 
+# The source drops "D.C. / D.S." jumps, so these forms lack a section. Rebuilt from the sections that are there, as
+# (section, first bar, last bar), in the order played; checked against the choruses of the Weimar recordings
+# (I'll Remember April 48 bars, Cherokee 64, Caravan 64, Just One Of Those Things 64) or the standard form.
+FORM = {
+    "I'll Remember April": [(0,), (1,), (0,)],
+    'Cherokee': [(0,), (1,), (2,), (1,)],
+    'Caravan': [(0,), (1,), (2,), (0,)],
+    'Love For Sale': [(0,), (1,), (2,), (0,)],
+    'Just One Of Those Things': [(0,), (1,), (2, 0, 16), [(0, 0, 12), (2, 16, 20)]],
+    'Like Someone In Love': [(0,), (1, 1, 9), (0,), (2, 1, 9)],      # its endings begin with a doubled bar
+    'Round Midnight': [(0,), (1,), (2,), (3,), (2,), (4,)],
+}
+# bars at the end that are played once (tag, coda, interlude), not in every chorus
+TAIL = {'I Got Rhythm': 4, 'A Night In Tunisia': 16, 'Daahoud': 4, 'Manha De Carnaval (Black Orpheus)': 5, 'Round Midnight': 9, 'Corcovado': 1}
+
+
+def reform(sections, bars, order):
+    new, out = [], []
+    for part in order:
+        parts = part if isinstance(part, list) else [part]
+        s0, start = sections[parts[0][0]], len(out)
+        for i, *cut in parts:
+            s = sections[i]
+            a, b = cut or (0, s['bars'])
+            out += [[list(c) for c in bar] for bar in bars[s['bar'] + a:s['bar'] + b]]
+        new.append({'label': s0['label'], 'bar': start, 'bars': len(out) - start, 'ending': None})
+    return new, out
+
+
 tunes, missing = [], []
 fam_beats = collections.Counter(); all_beats = 0; covered_beats = 0
 for meta in chosen:
@@ -59,6 +88,8 @@ for meta in chosen:
     for sec in t.get('Sections', []):
         main = sec.get('MainSegment', {}).get('Chords', '')
         ends = [e.get('Chords', '') for e in (sec.get('Endings') or [])] or [None]
+        if ends == [None]:
+            ends *= 1 + int(sec.get('Repeats') or 0)          # a plain repeat, without endings
         for k, end in enumerate(ends):
             mb, prev = bars_of(main, bpb, prev)
             eb = []
@@ -67,6 +98,10 @@ for meta in chosen:
             sections.append({'label': sec.get('Label', ''), 'bar': len(bars), 'bars': len(mb) + len(eb),
                              'ending': k + 1 if end is not None and len(ends) > 1 else None})
             bars.extend(mb + eb)
+    if meta['title'] in FORM:
+        sections, bars = reform(sections, bars, FORM[meta['title']])
+    first = next((s['bar'] for s in sections if s['label'].lower() not in ('i', 'v')), 0)
+    loop = [first, len(bars) - TAIL.get(meta['title'], 0)]          # what repeats every chorus
     # chord events on the beat timeline (same chord across bars merged)
     events = []
     for i, bar in enumerate(bars):
@@ -105,7 +140,7 @@ for meta in chosen:
         'time': t.get('TimeSignature', '4/4'), 'beatsPerBar': bpb, 'category': meta.get('cat', ''),
         'rank': meta.get('rank'), 'jam': meta.get('jam', False),
         'wjdSolos': meta.get('wjd_who', []),
-        'sections': sections,
+        'sections': sections, 'loop': loop,
         'bars': [[[c, round(b, 3)] for c, b in bar] for bar in bars],
         'structures': segs, 'coverage': round(pct, 3),
     })
