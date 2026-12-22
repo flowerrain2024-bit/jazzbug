@@ -28,7 +28,7 @@
     progress = {};
     try { (await JBStore.entries('progress')).forEach(([k, v]) => { progress[k] = v; }); } catch (e) {}
     if (licks !== ld) {
-      licks = ld; byStruct = {};
+      licks = ld; byStruct = {}; JBPhrase.learn(ld.licks);
       ld.licks.forEach((l) => { (byStruct[l.structure] = byStruct[l.structure] || []).push(l); });
     }
     return tunes;
@@ -166,7 +166,7 @@
     // before 0.5 a chart without a key had a guessed original key: a key saved then is not kept
     const keyPc = saved && saved.key != null && (t.key || saved.k2) ? saved.key : orig.pc;
     st = { t, data, orig, keyPc, shift: D.mod(keyPc - orig.pc, 12), numerals: !!(saved && saved.numerals), tempo: (saved && saved.tempo) || TEMPO[t.style] || 140, countIn: true, segs: barSegs(t), bar: -1, chorus: 1,
-      view: (saved && saved.view) || 'chart', soloI: (saved && saved.soloI) || 0, soloTempo: null, loop: null, solos: null, playView: null, step: (saved && saved.step) || 1, mine: saved ? saved.mine : null, fill: (saved && saved.fill) || null, set: { solos: 2, trade: true, comp: true, head: false } };
+      view: (saved && saved.view) || 'chart', soloI: (saved && saved.soloI) || 0, soloTempo: null, loop: null, solos: null, playView: null, step: (saved && saved.step) || 1, joinSeed: 1, sect: null, secI: null, mine: saved ? saved.mine : null, fill: (saved && saved.fill) || null, set: { solos: 2, trade: true, comp: true, head: false } };
     try { Object.assign(st.set, await JBStore.get('settings', 'jamSet')); } catch (e) {}
     const c0 = coverage(t, st.shift);
     st.sel = c0.st.findIndex((v) => v < 2); if (st.sel < 0) st.sel = 0;
@@ -463,7 +463,7 @@
   // tab rows for a line {notes [pitch, beat, length, string, fret, octave?], chords, bpb, choruses, end},
   // strictly in time, with the rhythm under the strings; bars with very fast notes get a row of their own
   function tabRows(s, loop = st && st.loop) {
-    const bpb = s.bpb, [b0, b1] = soloRange(s), pl = s.plan = s.plan || JBRhythm.plan(s.notes, bpb, b0 * bpb, b1 * bpb);
+    const bpb = s.bpb, all = soloRange(s), [b0, b1] = s.show || all, pl = s.plan = s.plan || JBRhythm.plan(s.notes, bpb, all[0] * bpb, all[1] * bpb);
     const W = 900, L = 30, full = W - L - 6, T0 = 52, SG = 16, yB = T0 + 5 * SG + 27, H = yB + 20;
     const gap = {};   // the closest pair of notes in each bar, in beats
     pl.pos.forEach((p, i) => { if (i + 1 < pl.pos.length) { const k = Math.floor(p / bpb + 1e-6); gap[k] = Math.min(gap[k] || 9, pl.pos[i + 1] - p); } });
@@ -588,7 +588,7 @@
     return picked;
   }
   function drawImprov() {
-    const f = impData(), bpb = st.t.beatsPerBar, two = st.step === 2;
+    const f = impData(), bpb = st.t.beatsPerBar, two = st.step >= 2, joined = st.step === 3;
     let notes = f.guide.notes, labels = notes.map((n, i) => [n[1], f.guide.deg[i], 'deg']), picked = [];
     if (two) {
       picked = impPicked();
@@ -596,19 +596,28 @@
       notes = w.notes;
       labels = picked.map((x, i) => [Math.max(0, x.a), (i + 1) + ' · ' + devOf(x.l), 'lick']).concat(notes.filter((_, i) => w.tag[i] < 0).map((n) => [n[1], f.guide.deg[f.guide.notes.findIndex((g) => g[1] <= n[1] + 1e-6 && g[1] + g[2] > n[1])], 'deg']));
     }
+    if (joined) {
+      const w = JBImprov.weave(picked, [], false), [F0, F1] = formOf();
+      notes = JBPhrase.join(w.notes, w.tag, f.chords, bpb, F0, F1, st.joinSeed);
+      labels = labels.filter((x) => x[2] === 'lick');
+    }
     st.picked = picked;
     st.imp = { notes, labels, chords: f.chords, bpb, end: tuneEnd(), form: formOf(), choruses: [0], feel: EVEN.has(st.t.style) ? 'EVEN' : 'SWING', marks: st.t.sections.map((s) => s.bar), ending: NAT[st.keyPc] + (st.orig.minor ? 'm6' : '6') };
-    $('#chart').innerHTML = `<div class="chips"><button class="chip ${two ? '' : 'on'}" data-step="1">1 · Guide tones</button><button class="chip ${two ? 'on' : ''}" data-step="2">2 · Licks in place</button>
+    const sec = st.secI == null ? null : st.t.sections[st.secI];
+    if (sec) st.imp.show = [sec.bar, sec.bar + sec.bars];        // one section: only its bars
+    $('#chart').innerHTML = `<div class="chips"><button class="chip ${st.step === 1 ? 'on' : ''}" data-step="1">1 · Guide tones</button><button class="chip ${st.step === 2 ? 'on' : ''}" data-step="2">2 · Licks in place</button><button class="chip ${joined ? 'on' : ''}" data-step="3">3 · Joined line</button>
         ${two ? `<span style="flex: 1"></span><button class="chip small ${st.useMine ? 'on' : ''}" data-mine="1" ${f.mine.length ? '' : 'disabled'}>My licks</button><button class="chip small ${st.useMine ? '' : 'on'}" data-mine="0">Whole shelf</button>` : ''}</div>
-      <div class="solo-tab" id="soloTab">${tabRows(st.imp)}</div>`;
+      <div class="chips"><span class="label">Section</span><button class="chip small ${sec ? '' : 'on'}" data-sect="all">Whole tune</button>${st.t.sections.map((s, i) => { const fm = form(st.t)[i], on = s === sec; return `<button class="chip small ${on ? 'on' : ''}" data-sect="${i}" aria-label="Section ${esc(fm.label)}, bars ${s.bar + 1} to ${s.bar + s.bars}">${esc(fm.label)}${fm.ending || ''}</button>`; }).join('')}</div>
+      <div class="solo-tab" id="soloTab">${tabRows(st.imp, sec && st.loop && st.loop[0] === sec.bar && st.loop[1] === sec.bar + sec.bars - 1 ? null : st.loop)}</div>`;
     st.noteEls = null;
     const barsOf = (x) => { const a = Math.floor(Math.max(0, x.a) / bpb + 1e-6) + 1, b = Math.ceil(x.z / bpb - 0.05); return a >= b ? 'bar ' + a : `bars ${a}–${b}`; };
     const pool = st.useMine ? f.mine : f.all;
-    $('#side').innerHTML = (two ? `<div class="label">Licks in this chorus</div>
-      ${picked.map((x, i) => `<div class="fill-row">${lickRow(x.l, D.mod(D.rootOf(x.l.key) + x.k, 12), '', `<b>${i + 1}</b> · ${barsOf(x)}`)}${JBImprov.others(pool, picked, i).length ? `<button class="key-btn small" data-swap="${i}" aria-label="Another lick for ${barsOf(x)}">Swap</button>` : ''}</div>`).join('')
-        || `<p class="small" style="margin: 0">${bpb === 4 ? 'None of these licks fits the changes here.' : `The shelf has no licks in ${st.t.time} that fit this tune, so the guide tones stand alone.`}</p>`}
+    $('#side').innerHTML = (two ? `<div class="label">Licks in this ${sec ? 'section' : 'chorus'}</div>
+      ${picked.map((x, i) => (sec && (x.z <= sec.bar * bpb || x.a >= (sec.bar + sec.bars) * bpb) ? '' : `<div class="fill-row">${lickRow(x.l, D.mod(D.rootOf(x.l.key) + x.k, 12), '', `<b>${i + 1}</b> · ${barsOf(x)}`)}${JBImprov.others(pool, picked, i).length ? `<button class="key-btn small" data-swap="${i}" aria-label="Another lick for ${barsOf(x)}">Swap</button>` : ''}</div>`)).join('')
+        || `<p class="small" style="margin: 0">${bpb === 4 ? 'None of these licks fits the changes here.' : `The shelf has no licks in ${st.t.time} that fit this tune, so ${joined ? 'the whole line is written by Jazzbug' : 'the guide tones stand alone'}.`}</p>`}
       ${picked.length ? '<button class="key-btn" data-reroll="1">New chorus</button>' : ''}
-      <div class="side-blk small" style="line-height: 1.55"><div class="label">How it works</div>A lick stands only where the tune has the same chords, beat for beat. Guide tones fill the bars between. <b>My licks</b> are the ones you have stamped.</div>`
+      ${joined ? '<button class="key-btn" data-rejoin="1">New joints</button>' : ''}
+      <div class="side-blk small" style="line-height: 1.55"><div class="label">How it works</div>${joined ? '<span style="color: var(--blue)">Blue numbers</span> are written by Jazzbug: they lead from the last note of one lick into the first note of the next, using the moves on the grammar cards. Play the licks you know and make your own way across the blue.</div>' : `A lick stands only where the tune has the same chords, beat for beat. Guide tones fill the bars between. <b>My licks</b> are the ones you have stamped.</div>`}`
       : `<div class="label">Guide tones</div>
       <p class="small" style="margin: 0; line-height: 1.55">The 3rd or 7th of every chord, moving as little as possible from one chord to the next. Play it as written, then add your own rhythm, then notes in between.</p>`)
       + loopBlk(0, 'tune') + '<div class="side-blk small" style="line-height: 1.55"><div class="label">Demo</div>The guitar track plays the line with the trio. Turn it off to play it yourself.</div>';
@@ -643,8 +652,8 @@
   function bandSolo(keep) {
     const f = impData(), four = 4 * st.t.beatsPerBar, [F0, F1] = formOf(), group = (b) => Math.floor((b - F0) / four + 1e-6);
     const places = f.all.filter((x) => x.a >= F0 && x.z <= F1 + 0.5 && (!keep || (keep(x.a) && group(x.a) === group(x.z - 0.3))));
-    const w = JBImprov.weave(JBImprov.choose(places, (l) => 1 + (l.clarity || 0), 1 + Math.floor(Math.random() * 1e9)), f.guide.notes, true);
-    return w.notes.filter((n) => n[1] >= F0 && n[1] < F1 && (!keep || keep(n[1])));
+    const w = JBImprov.weave(JBImprov.choose(places, (l) => 1 + (l.clarity || 0), 1 + Math.floor(Math.random() * 1e9)), [], false);
+    return JBPhrase.join(w.notes, w.tag, f.chords, st.t.beatsPerBar, F0, F1, 1 + Math.floor(Math.random() * 1e6)).filter((n) => n[1] >= F0 && n[1] < F1 && (!keep || keep(n[1])));
   }
   function drawJam() {
     if (st.melody === undefined) loadMelody().then(() => { if (st && st.view === 'jam' && !JBPlayer.playing) drawJam(); });
@@ -694,12 +703,12 @@
     let h = '';
     t.sections.forEach((s, si) => {
       const f = form(t)[si];
-      h += `<div class="sec"><div class="sec-l ${f.small ? 'small-l' : ''}">${esc(f.label)}${f.ending ? `<sup>${f.ending}.</sup>` : ''}</div><div class="bars">`;
+      h += `<div class="sec"><button class="sec-l ${f.small ? 'small-l' : ''}" data-sec="${si}" ${st.view === 'chart' ? '' : 'disabled'} aria-label="Section ${esc(f.label)}, bars ${s.bar + 1} to ${s.bar + s.bars}">${esc(f.label)}${f.ending ? `<sup>${f.ending}.</sup>` : ''}</button><div class="bars">`;
       for (let i = s.bar; i < s.bar + s.bars; i++) {
         const g = st.segs[i], seg = t.structures[g];
         const startsSeg = g >= 0 && Math.floor(seg.start / t.beatsPerBar + 1e-6) === i;
         const chords = t.bars[i].map((x) => `<span>${esc(chordText(x[0], g))}</span>`).join('');
-        h += `<button class="tb ${i * t.beatsPerBar < formOf()[0] || i * t.beatsPerBar >= formOf()[1] ? 'once' : ''} ${g === st.sel && g >= 0 ? 'sel' : ''} ${i === st.bar ? 'now' : ''}" data-i="${i}" data-seg="${g}" ${g >= 0 ? `style="--c:${st.famColor(seg.id)}"` : ''} aria-label="Bar ${i + 1}: ${esc(t.bars[i].map((x) => chordText(x[0], g)).join(' '))}${g >= 0 ? ', ' + esc(D.STRUCTURES[seg.id]) : ''}">
+        h += `<button class="tb ${i * t.beatsPerBar < formOf()[0] || i * t.beatsPerBar >= formOf()[1] ? 'once' : ''} ${(st.sect == null ? g === st.sel && g >= 0 : i >= t.sections[st.sect].bar && i < t.sections[st.sect].bar + t.sections[st.sect].bars) ? 'sel' : ''} ${i === st.bar ? 'now' : ''}" data-i="${i}" data-seg="${g}" ${g >= 0 ? `style="--c:${st.famColor(seg.id)}"` : ''} aria-label="Bar ${i + 1}: ${esc(t.bars[i].map((x) => chordText(x[0], g)).join(' '))}${g >= 0 ? ', ' + esc(D.STRUCTURES[seg.id]) : ''}">
           <span class="tb-n">${i + 1}</span>
           <span class="tb-ch ${t.bars[i].length > 2 ? 'many' : ''}">${chords}</span>
           <span class="tb-tag">${startsSeg ? esc(D.STRUCTURES[seg.id]) : ''}</span>
@@ -721,7 +730,25 @@
     </a>`;
   }
 
+  // a whole section: the road it takes, and the tunes that take the same one
+  function drawSection() {
+    const t = st.t, s = t.sections[st.sect], f = form(t)[st.sect], bpb = t.beatsPerBar, a = s.bar, z = s.bar + s.bars;
+    const segs = t.structures.map((g, i) => [g, i]).filter(([g]) => g.end > a * bpb + 1e-6 && g.start < z * bpb - 1e-6);
+    const twin = t.sections.map((x, i) => [x, i]).filter(([, i]) => i !== st.sect && form(t)[i].label === f.label).map(([x]) => `${x.bar + 1}–${x.bar + x.bars}`);
+    const whole = s.bars > 4 ? JBImprov.elsewhere(st.data.tunes, t, a, s.bars, 0.85).slice(0, 5) : [], had = new Set(whole.map((m) => m.t)), parts = [];
+    for (let i = a; i + 4 <= z; i += 4) { if (parts.some(([k]) => JBImprov.alike(t, k, t, i, 4) > 0.99)) continue; const m = JBImprov.elsewhere(st.data.tunes, t, i, 4, 0.95).filter((x) => !had.has(x.t)).slice(0, 4); if (m.length) parts.push([i, m]); }
+    const span = (x, y) => (x === y ? 'bar ' + x : `bars ${x}–${y}`);
+    const link = (m) => `<a class="road" href="#/tune/${encodeURIComponent(m.t.id)}"><b>${esc(m.t.title)}</b><span>bars ${m.bar + 1}–${m.bar + m.n} · from ${esc(D.transposeChord(m.t.bars[m.bar][0][0], 0, D.rootOf(m.t.bars[m.bar][0][0])))}${m.hit > 0.99 ? '' : ' · nearly the same'}</span></a>`;
+    $('#side').innerHTML = `<div class="label">Section</div>
+      <div><div class="side-h">${esc(f.label)}${f.ending ? ', ending ' + f.ending : ''}</div><div class="dim small">Bars ${a + 1}–${z}${twin.length ? ' · comes back in bars ' + twin.join(', ') : ''}</div></div>
+      <button class="key-btn" data-practise="${st.sect}" style="justify-content: center">Improvise on this section</button>
+      <div class="side-blk"><div class="label">The road</div>${segs.map(([g, i]) => `<button class="road" data-goseg="${i}"><b><span class="sw" style="background:${st.famColor(g.id)}"></span> ${esc(D.STRUCTURES[g.id])}</b><span>${span(Math.floor(g.start / bpb + 1e-6) + 1, Math.ceil(g.end / bpb - 1e-6))} · to ${keyName(D.mod(D.rootOf(g.key) + st.shift, 12), g.id === 'ii-V-i')}</span></button>`).join('') || '<p class="small dim" style="margin: 0">No tagged structure here.</p>'}</div>
+      ${whole.length ? `<div class="side-blk"><div class="label">Same section in other tunes</div>${whole.map(link).join('')}</div>` : ''}
+      ${parts.map(([i, m]) => `<div class="side-blk"><div class="label">Bars ${i + 1}–${i + 4} also in</div>${m.map(link).join('')}</div>`).join('')}
+      ${whole.length || parts.length ? '' : '<p class="small dim" style="margin: 0">No other tune in the book takes this road.</p>'}`;
+  }
   function drawSide() {
+    if (st.sect != null) { drawSection(); return; }
     const t = st.t, side = $('#side');
     const seg = t.structures[st.sel];
     const fromTune = licks.licks.filter((l) => norm(l.tune) === norm(t.title));
@@ -827,11 +854,13 @@
       const menuWas = t && t.dataset.menu ? $('#' + t.dataset.menu).classList.contains('open') : false;
       root.querySelectorAll('.tool-menu.open').forEach((m) => m.classList.remove('open'));
       if (!t) return;
-      if (t.dataset.view) { if (t.dataset.view !== st.view) { if (JBPlayer.playing) JBPlayer.stop(); st.view = t.dataset.view; st.loop = null; save(); drawAll(); } return; }
+      if (t.dataset.view) { if (t.dataset.view !== st.view) { if (JBPlayer.playing) JBPlayer.stop(); st.view = t.dataset.view; st.loop = null; st.sect = null; st.secI = null; save(); drawAll(); } return; }
       if (t.dataset.solo) { if (JBPlayer.playing) JBPlayer.stop(); st.soloI = +t.dataset.solo; st.soloTempo = null; st.loop = null; save(); $('#tnMain').scrollTop = 0; drawAll(); return; }
-      if (t.dataset.step || t.dataset.mine || t.dataset.swap || t.dataset.reroll) {
+      if (t.dataset.step || t.dataset.mine || t.dataset.swap || t.dataset.reroll || t.dataset.rejoin || t.dataset.sect) {
         const was = JBPlayer.playing, top = $('#tnMain').scrollTop; if (was) JBPlayer.stop();
-        if (t.dataset.step) { st.step = +t.dataset.step; st.loop = null; }
+        if (t.dataset.step) st.step = +t.dataset.step;
+        if (t.dataset.rejoin) st.joinSeed++;
+        if (t.dataset.sect) { const s = st.t.sections[+t.dataset.sect]; st.secI = s ? +t.dataset.sect : null; st.loop = s ? [s.bar, s.bar + s.bars - 1] : null; }
         if (t.dataset.mine) { st.mine = t.dataset.mine === '1'; st.fill = null; }
         if (t.dataset.reroll) st.fill = null;
         if (t.dataset.swap) swapLick(+t.dataset.swap);
@@ -842,11 +871,14 @@
         if (t.dataset.set) st.set[t.dataset.set] = t.dataset.to === '1'; else st.set.solos = Math.max(1, Math.min(8, st.set.solos + +t.dataset.solos));
         JBStore.put('settings', 'jamSet', st.set).catch(() => {}); drawJam(); return;
       }
-      if (t.id === 'loopClear') { st.loop = null; const was = JBPlayer.playing; drawLine(); if (was) playSolo(); return; }
+      if (t.id === 'loopClear') { st.loop = null; st.secI = null; const was = JBPlayer.playing; drawLine(); if (was) playSolo(); return; }
       if (t.dataset.menu) { if (!menuWas) $('#' + t.dataset.menu).classList.add('open'); return; }
       // any way out to the licks (a lick, or the shelf for this structure) remembers this tune for the back button
       if (t.tagName === 'A' && /^#\/licks?\//.test(t.getAttribute('href') || '')) { try { sessionStorage.setItem('jbFrom', JSON.stringify({ href: location.hash, label: st.t.title.length > 28 ? st.t.title.slice(0, 26) + '…' : st.t.title })); } catch (err) {} return; }
-      if (t.classList.contains('tb')) { const g = +t.dataset.seg; st.sel = g; document.querySelectorAll('.tb').forEach((b) => b.classList.toggle('sel', g >= 0 && +b.dataset.seg === g)); drawSide(); return; }
+      if (t.dataset.practise) { const s = st.t.sections[+t.dataset.practise]; if (JBPlayer.playing) JBPlayer.stop(); st.view = 'improv'; st.secI = +t.dataset.practise; st.loop = [s.bar, s.bar + s.bars - 1]; save(); drawAll(); $('#tnMain').scrollTop = 0; return; }
+      if (t.dataset.sec) { st.sect = st.sect === +t.dataset.sec ? null : +t.dataset.sec; drawChart(); drawSide(); return; }
+      if (t.dataset.goseg) { st.sect = null; st.sel = +t.dataset.goseg; drawChart(); drawSide(); return; }
+      if (t.classList.contains('tb')) { if (st.view !== 'chart') return; if (st.sect != null) { st.sect = null; st.sel = +t.dataset.seg; drawChart(); drawSide(); return; } const g = +t.dataset.seg; st.sel = g; document.querySelectorAll('.tb').forEach((b) => b.classList.toggle('sel', g >= 0 && +b.dataset.seg === g)); drawSide(); return; }
       if (t.dataset.key) { st.keyPc = +t.dataset.key; st.shift = D.mod(st.keyPc - st.orig.pc, 12); save(); drawAll(); if (JBPlayer.playing) play(); return; }
       if (t.dataset.tempo) { setTempo(t.dataset.tempo === 'orig' ? (st.view === 'solo' && solo() ? solo().tempo : TEMPO[st.t.style] || 140) : tempoNow() + +t.dataset.tempo); return; }
       if (t.dataset.track) { JBPlayer.setTrack(t.dataset.track, !JBPlayer.tracks[t.dataset.track]); syncTransport(); return; }

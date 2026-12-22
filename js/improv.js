@@ -118,6 +118,38 @@ window.JBImprov = (function () {
     return { notes: order.map((i) => notes[i]), tag: order.map((i) => tag[i]) };
   }
 
+  // ---- the same road in other tunes: runs of bars with the same chords, moved to any key ----
+  const beatsOf = (t) => t._beats || (t._beats = t.bars.map((bar) => { const o = []; bar.forEach(([s, d]) => { for (let i = 0; i < d; i++) o.push([D().rootOf(s), D().quality(s)]); }); return o; }));
+  // the usual stand-ins count nearly as much as the same chord: VI7 for vi, ii for V, iii for I
+  function close(r1, q1, r2, q2) {
+    const d = mod(r2 - r1, 12), pair = (a, b) => (q1 === a && q2 === b), dom = (q) => q === 'dom' || q === 'sus', minor = (q) => q === 'min' || q === 'hd';
+    if (!d) return same(q1, q2) ? 1 : (minor(q1) && dom(q2)) || (dom(q1) && minor(q2)) || pair('maj', 'dom') || pair('dom', 'maj') ? 0.75 : 0.4;
+    if ((d === 7 && dom(q1) && minor(q2)) || (d === 5 && minor(q1) && dom(q2))) return 0.75;
+    if ((d === 4 && pair('maj', 'min')) || (d === 8 && pair('min', 'maj'))) return 0.7;
+    return 0;
+  }
+  // how alike n bars are, in the key that fits best
+  function alike(a, ai, b, bi, n) {
+    const x = beatsOf(a), y = beatsOf(b); let best = 0;
+    for (let k = 0; k < 12; k++) {
+      let hit = 0, tot = 0;
+      for (let i = 0; i < n; i++) for (let j = 0; j < x[ai + i].length; j++) { tot++; const p = x[ai + i][j], q = y[bi + i][j]; if (q) hit += close(mod(p[0] + k, 12), p[1], q[0], q[1]); }
+      best = Math.max(best, hit / tot);
+    }
+    return best;
+  }
+  // [{t, bar, n, hit}] the best place in every other tune for these bars; starting where a section starts, a little less will do
+  function elsewhere(tunes, t, bar, n, least) {
+    const out = [];
+    tunes.forEach((u) => {
+      if (u === t || u.beatsPerBar !== t.beatsPerBar) return;
+      let top = null; const starts = new Set(u.sections.map((s) => s.bar));
+      for (let i = 0; i + n <= u.bars.length; i++) { if (i % 2 && !starts.has(i)) continue; const h = alike(t, bar, u, i, n) + (starts.has(i) ? 0.001 : 0); if (h >= least - (starts.has(i) ? 0.1 : 0) && (!top || h > top.hit)) top = { t: u, bar: i, n, hit: h }; }
+      if (top) out.push(top);
+    });
+    return out.sort((a, b) => b.hit - a.hit);
+  }
+
   // the head for one time through the form: cut from the lead sheet where its chords agree best with the chart's
   // m {notes, chords, end} on its own timeline; form [first, last) beat of the chart. Null when it does not agree.
   function head(m, chords, form, bpb) {
@@ -135,5 +167,5 @@ window.JBImprov = (function () {
     out.hit = best.hit; return out;
   }
 
-  return { head, guide, guideLine, placements, choose, others, weave, chordAt };
+  return { elsewhere, alike, head, guide, guideLine, placements, choose, others, weave, chordAt };
 })();
