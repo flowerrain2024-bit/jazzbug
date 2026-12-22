@@ -62,7 +62,7 @@
 
   // ---- guitar ----
   const OPEN = [64, 59, 55, 50, 45, 40]; // string 1..6
-  const TOP = 17;                        // highest fret a lick may use before it drops an octave
+  const TOP = 15, REACH = 17;            // a lick that goes above fret 15 drops an octave; 17 only where nothing lower works
   // how close a hand position (its lowest fret) sits to a root on the low strings: best under the index or middle finger
   function nearRoot(pos, rootPc) {
     let best = 2;
@@ -105,12 +105,14 @@
     return out.reverse();
   }
 
-  // the lick's own shape, in its original key; a line that runs past the top frets drops an octave
+  // the lick's own shape, in its original key; a line that goes above fret 15 drops an octave
   function shape(lick) {
     if (!lick.shape) {
-      const hi = Math.max(...lick.notes.map((n) => n[0])), lo = Math.min(...lick.notes.map((n) => n[0]));
-      const o = hi > OPEN[0] + TOP && lo - 12 >= OPEN[5] ? -12 : 0;
-      lick.shape = { o, gtr: finger(lick.notes.map((n) => [n[0] + o, n[1], n[2]]), lick.chords) };
+      const at = (o) => ({ o, gtr: finger(lick.notes.map((n) => [n[0] + o, n[1], n[2]]), lick.chords) });
+      const top = (x) => Math.max(...x.gtr.map((g) => g[1]));
+      const here = at(0);
+      const low = top(here) > TOP && Math.min(...lick.notes.map((n) => n[0])) - 12 >= OPEN[5] ? at(-12) : null;
+      lick.shape = low || here;
     }
     return lick.shape;
   }
@@ -121,7 +123,8 @@
     const base = shape(lick), frets = base.gtr.map((g) => g[1]);
     const lo = Math.min(...frets), hi = Math.max(...frets);
     // slide the short way, else the long way round; only a shape that fits neither way is fingered again
-    const slide = t === 0 ? 0 : [t, t > 0 ? t - 12 : t + 12].find((x) => lo + x >= 1 && hi + x <= TOP);
+    const fits = (max) => [t, t > 0 ? t - 12 : t + 12].find((x) => lo + x >= 1 && hi + x <= max);
+    const slide = t === 0 ? 0 : fits(TOP) !== undefined ? fits(TOP) : fits(REACH);
     const chords = lick.chords.map((c) => [transposeChord(c[0], t, keyPc), c[1], c[2], c[3] ? 1 : 0]);   // c[3]: lead-in chord before the structure
     let move = base.o + (slide === undefined ? t : slide), gtr = null;
     if (slide === undefined) {
