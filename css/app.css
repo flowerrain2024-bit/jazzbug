@@ -429,3 +429,18 @@ select.key-btn { appearance: none; -webkit-appearance: none; padding-right: 28px
 .jam-n { min-width: 22px; text-align: center; font-size: 18px; }
 /* bars played once (verse, intro, tag): shown, not looped */
 .tb.once { opacity: .5; }
+
+/* grammar cards: a drawer of ruled index cards */
+.gr-h { font-family: Oswald, sans-serif; font-weight: 500; font-size: 16px; letter-spacing: .14em; text-transform: uppercase; margin: 22px 0 12px; }
+.ix-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.ix { position: relative; display: flex; flex-direction: column; min-height: 148px; padding: 12px 16px; color: var(--ink); text-decoration: none; background: var(--paper2); border: 2px solid var(--ink); border-radius: 4px; box-shadow: 0 3px 0 var(--ink); }
+.ix-h { font-family: 'Abril Fatface', serif; font-size: 25px; line-height: 1.15; padding-bottom: 7px; border-bottom: 2px solid var(--red); }
+.ix-t { flex: 1; padding: 9px 0; font-size: 14px; line-height: 1.5; }
+.ix-n { font-family: Oswald, sans-serif; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); }
+.ix-st { position: absolute; right: 12px; bottom: 9px; font-family: Oswald, sans-serif; font-weight: 600; font-size: 12px; letter-spacing: .1em; color: var(--red); border: 3px double var(--red); padding: 1px 7px; transform: rotate(-5deg); background: var(--paper2); }
+.ssvg .sn.sk { fill: var(--red); }
+.gap { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 6px 0; }
+.gap b { font-family: Caveat, cursive; font-size: 21px; line-height: 1; }
+.gap b.new { color: var(--red); }
+.gap span { font-size: 12px; color: var(--ink2); }
+.ssvg .sn.sk.now { fill: var(--paper2); stroke: var(--red); stroke-width: 9px; }

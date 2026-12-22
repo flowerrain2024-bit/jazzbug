@@ -204,18 +204,26 @@
           <aside class="tn-side" id="side" aria-label="Selected structure"></aside>
         </div>
       </div>
-      <div class="tn-bottom">
+      ${transport({ note: t.style, reset: TEMPO[t.style] || 140, count: 'Chorus' })}`;
+    $('#irealBtn').href = irealUrl(t, orig);
+    JBPlayer.load();
+    wireTune();
+    drawAll();
+  }
+
+  // the bar at the bottom: transport, tempo, tracks and guitar input (the grammar cards use it too)
+  const transport = (o) => `<div class="tn-bottom">
         <footer class="transport-row">
           <div role="group" aria-label="Transport" class="row" style="gap: 6px">
             <button class="t-key" id="tPlay" aria-label="Play with the trio"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg></button>
             <button class="t-key" id="tStop" aria-label="End: the band plays a final chord" title="End with a final chord"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h12v12H6z"/></svg></button>
             <button class="t-key small-txt" id="tCount" aria-label="Count-in">1-2-3-4</button>
           </div>
-          <div class="chorus"><span class="label">Chorus</span><b id="chorusN">1</b></div>
+          <div class="chorus"><span class="label">${o.count}</span><b id="chorusN">1</b></div>
           <div class="tempo">
-            <div><div class="bpm"><span id="bpm"></span> <small>BPM</small></div><div class="dim small" id="tempoNote">${esc(t.style)}</div></div>
+            <div><div class="bpm"><span id="bpm"></span> <small>BPM</small></div><div class="dim small" id="tempoNote">${esc(o.note)}</div></div>
             <div class="col"><input type="range" id="tempoR" min="40" max="320" step="1" aria-label="Tempo">
-            <div class="row" style="gap: 4px"><button class="key-btn small" data-tempo="-5">−5</button><button class="key-btn small" data-tempo="5">+5</button><button class="key-btn small" data-tempo="orig" id="tempoReset" title="Back to the usual tempo for ${esc(t.style)}">↺ ${TEMPO[t.style] || 140}</button></div></div>
+            <div class="row" style="gap: 4px"><button class="key-btn small" data-tempo="-5">−5</button><button class="key-btn small" data-tempo="5">+5</button><button class="key-btn small" data-tempo="orig" id="tempoReset" title="Back to the usual tempo for ${esc(o.note)}">↺ ${o.reset}</button></div></div>
           </div>
           <div role="group" aria-label="Tracks" class="tracks"><span class="label">Trio</span>
             ${['guitar', 'piano', 'bass', 'drums'].map((k) => `<div class="mix${k === 'guitar' ? ' mix-g' : ''}"${k === 'guitar' ? ' hidden' : ''}><button class="track" data-track="${k}" aria-label="${k} on or off"><span class="led"></span>${k}</button><input type="range" class="vol" data-vol="${k}" min="0" max="1" step="0.02" value="${JBPlayer.vol[k]}" aria-label="${k} volume"></div>`).join('')}
@@ -230,11 +238,6 @@
           <button class="key-btn small dark" id="monBtn">Hear: ON</button>
         </section>
       </div>`;
-    $('#irealBtn').href = irealUrl(t, orig);
-    JBPlayer.load();
-    wireTune();
-    drawAll();
-  }
 
   function save() {
     JBStore.put('settings', 'tune:' + st.t.id, { key: st.keyPc, k2: 1, tempo: st.tempo, numerals: st.numerals, view: st.view, soloI: st.soloI, step: st.step, mine: st.mine, fill: st.fill }).catch(() => {});
@@ -459,7 +462,7 @@
 
   // tab rows for a line {notes [pitch, beat, length, string, fret, octave?], chords, bpb, choruses, end},
   // strictly in time, with the rhythm under the strings; bars with very fast notes get a row of their own
-  function tabRows(s) {
+  function tabRows(s, loop = st && st.loop) {
     const bpb = s.bpb, [b0, b1] = soloRange(s), pl = s.plan = s.plan || JBRhythm.plan(s.notes, bpb, b0 * bpb, b1 * bpb);
     const W = 900, L = 30, full = W - L - 6, T0 = 52, SG = 16, yB = T0 + 5 * SG + 27, H = yB + 20;
     const gap = {};   // the closest pair of notes in each bar, in beats
@@ -476,7 +479,7 @@
       for (let i = 0; i < 6; i++) svg += `<line class="str" x1="${L}" x2="${right}" y1="${T0 + i * SG}" y2="${T0 + i * SG}"/>`;
       for (let bar = r; bar < r + bars; bar++) {
         const bx = L + (bar - r) * bw;
-        const inLoop = st.loop && bar >= st.loop[0] && bar <= st.loop[1];
+        const inLoop = loop && bar >= loop[0] && bar <= loop[1];
         svg += `<rect class="bar-hit${inLoop ? ' loop' : ''}" data-bar="${bar}" x="${bx}" y="0" width="${bw}" height="${H - 2}"/>`;
         svg += `<line class="bl" x1="${bx}" x2="${bx}" y1="${T0}" y2="${T0 + 5 * SG}"/>`;
         const fb = formBar(bar);
@@ -491,7 +494,7 @@
       while (ni < s.notes.length && pl.pos[ni] < b - 1e-6) {
         const n = s.notes[ni], p = pl.pos[ni];
         const room = Math.min(ni ? p - pl.pos[ni - 1] : 9, ni + 1 < pl.pos.length ? pl.pos[ni + 1] - p : 9) * beatW, tight = room < 21;
-        if (p >= a - 1e-6) svg += `<text class="sn${n[5] ? ' oct' : ''}${tight ? ' tight' : ''}${room < 16 ? ' tiny' : ''}" data-i="${ni}" x="${xx(p)}" y="${T0 + (n[3] - 1) * SG + (tight ? 4 : 5)}">${n[4]}</text>`;
+        if (p >= a - 1e-6) svg += `<text class="sn${n[5] === 2 ? ' sk' : n[5] ? ' oct' : ''}${tight ? ' tight' : ''}${room < 16 ? ' tiny' : ''}" data-i="${ni}" x="${xx(p)}" y="${T0 + (n[3] - 1) * SG + (tight ? 4 : 5)}">${n[4]}</text>`;
         ni++;
       }
       (s.labels || []).forEach(([p, text, cls]) => { if (p >= a - 1e-6 && p < b - 1e-6) svg += `<text class="sl-t ${cls || ''}" x="${xx(p) + (cls === 'deg' ? 9 : -4)}" y="${T0 - 9}">${esc(text)}</text>`; });
@@ -868,5 +871,5 @@
     if (st) { JBPlayer.stop(); JBPlayer.onBeat = null; JBPlayer.onStop = null; JBInput.stop(); JBInput.onFeedback = null; JBInput.onGain = null; st = null; }
   }
 
-  window.JBTunes = { renderList, mountList, renderTune, mountTune, leave };
+  window.JBTunes = { tabRows, transport, renderList, mountList, renderTune, mountTune, leave };
 })();

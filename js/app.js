@@ -41,16 +41,22 @@
         </div>
         <div class="cards">
           <div class="card">
-            <div class="label">Phase 2 · lick practice</div>
+            <div class="label">Phrases</div>
             <h3>The Lick Shelf</h3>
             <p>Master licks from real solos, sorted by chord structure. Each one in tab with its skeleton, connection cells and degrees, played by a trio in any key.</p>
             <a class="key-btn red" href="#/licks">Open the shelf</a>
           </div>
           <div class="card">
-            <div class="label">Phase 3 · whole tunes</div>
+            <div class="label">Whole tunes</div>
             <h3>The Standards</h3>
             <p>The 100 tunes as charts. Each bar is coloured by its structure and filled in where your licks already cover it. Play along with the trio in any key.</p>
             <a class="key-btn" href="#/tunes">Open the charts</a>
+          </div>
+          <div class="card">
+            <div class="label">Phrase grammar</div>
+            <h3>The Grammar Cards</h3>
+            <p>How a line moves and where it lands. Each card shows the move in real licks, then writes exercises for it on any structure, in any key.</p>
+            <a class="key-btn" href="#/grammar">Open the cards</a>
           </div>
           <div class="card">
             <div class="label">Works offline</div>
@@ -62,7 +68,7 @@
     lick: () => window.JBLicks.renderLick(),
     tunes: () => window.JBTunes.renderList(),
     tune: () => window.JBTunes.renderTune(),
-    grammar: soon('Grammar cards', 4, 'Library index cards for every skeleton and connection device, with generated exercises.'),
+    grammar: () => (location.hash.split('/')[2] ? window.JBGrammar.renderCard() : window.JBGrammar.renderDrawer()),
     create: soon('Your own lines', 5, 'Trade bars with the trio, record through iRig 2, and turn your takes into licks.'),
     check: () => window.JBCheck.render()
   };
@@ -74,6 +80,7 @@
     if (window.JBCheck && window.JBCheck.leave) window.JBCheck.leave();
     if (window.JBLicks) window.JBLicks.leave();
     if (window.JBTunes) window.JBTunes.leave();
+    if (window.JBGrammar) window.JBGrammar.leave();
     view.innerHTML = page();
     const nav = name === 'lick' ? 'licks' : name === 'tune' ? 'tunes' : name;
     document.querySelectorAll('[data-route]').forEach((a) => a.classList.toggle('on', a.dataset.route === nav));
@@ -81,6 +88,7 @@
     if (name === 'licks') window.JBLicks.mountLibrary(parts[1] ? decodeURIComponent(parts[1]) : null);
     if (name === 'tunes') window.JBTunes.mountList();
     if (name === 'tune') window.JBTunes.mountTune(decodeURIComponent(parts.slice(1).join('/')));
+    if (name === 'grammar') { if (parts[1]) window.JBGrammar.mountCard(decodeURIComponent(parts[1])); else window.JBGrammar.mountDrawer(); }
     if (name === 'lick') window.JBLicks.mountLick(decodeURIComponent(parts.slice(1).join('/')));
     view.focus({ preventScroll: true });
     window.scrollTo(0, 0);

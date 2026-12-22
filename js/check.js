@@ -2,7 +2,7 @@
 // Each test writes a one-line result into `results`; "Copy report" collects them for Claude.
 (function () {
   'use strict';
-  const BUILD = '0.7.0'; // keep in step with sw.js VERSION
+  const BUILD = '0.8.0'; // keep in step with sw.js VERSION
   const results = {};
   let ctx = null;            // shared AudioContext (created on first tap — iOS rule)
   let stopFns = [];          // cleanup when leaving the page

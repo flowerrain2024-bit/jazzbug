@@ -62,3 +62,9 @@ At most six solos per tune (`KEEP` lists the choice for Body and Soul). The data
 strings and frets are worked out here: one 5-fret hand position per phrase, moving between phrases and only when needed
 inside one. A phrase that goes above fret 17 moves an octave as a whole. The rhythm shown in the app (`js/rhythm.js`) is a
 readable reading of the timing; playback keeps the transcribed times.
+
+## Generated exercises (`js/phrase.js`)
+
+The grammar cards write their exercises in the browser. `JBPhrase.device()` is the same rule set as `device()` in
+`build_licks.py`: change both together. A cell is searched between two chord tones, named by those rules, and shapes
+that occur in the real licks are preferred.
