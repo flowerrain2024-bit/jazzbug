@@ -53,3 +53,10 @@ grammar     deg      degree of each note against its chord (1 b9 9 #9 b3 3 11 #1
 ```
 
 The analysis is automatic. The app lets the user correct tags; user edits are stored apart and win.
+
+## Solos (`build_solos.py` -> `data/solos.json`)
+
+At most six solos per tune (`KEEP` lists the choice for Body and Soul). The database stores pitches and times only, so
+strings and frets are worked out here: one 5-fret hand position per phrase, moving between phrases and only when needed
+inside one. A phrase that goes above fret 17 moves an octave as a whole. The rhythm shown in the app (`js/rhythm.js`) is a
+readable reading of the timing; playback keeps the transcribed times.

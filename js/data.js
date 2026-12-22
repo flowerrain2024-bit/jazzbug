@@ -39,6 +39,10 @@
     if (/sus/.test(q)) return 'sus';
     return 'dom';
   }
+  // the Weimar database writes 79b, 7911#, m7911 ...: put into the usual symbols
+  const WEIMAR = { 79: '9', '79b': '7b9', '79#': '7#9', 7913: '13', '7911#': '7#11', '79b13': '13b9', '79b13b': '7b9b13', m79: 'm9', m7911: 'm11', mj7: 'm(maj7)',
+    'maj7911#': 'maj7#11', 'maj79#11#': 'maj7#9#11', '+7911#': '+7#11', '+j7': 'maj7#5', sus7: '7sus', sus79: '9sus', sus7913: '13sus' };
+  const symbol = (s) => { const m = /^([A-G][b#]?)([^/]*)(.*)$/.exec(s); return m && WEIMAR[m[2]] ? m[1] + WEIMAR[m[2]] + m[3] : s; };
   const spell = (pc, keyPc) => (SHARP_KEYS.has(mod(keyPc, 12)) ? SHARP : FLAT)[mod(pc, 12)];
   function transposeChord(sym, t, keyPc) {
     const m = /^([A-G][b#]?)(.*?)(?:\/([A-G][b#]?))?$/.exec(sym);
@@ -86,7 +90,7 @@
         for (let s = 0; s < 6; s++) {
           const f = m - OPEN[s];
           if (!((f >= p && f <= p + 4) || (f === 0 && p === 1)) || f > 22) continue;
-          const own = posCost[p] + (f === p + 4 ? 0.15 : 0);
+          const own = posCost[p] + (f === p + 4 ? 0.15 : 0) + (f === 0 ? 2 : 0);   // open strings only when needed
           if (!i) { cur.push({ p, s, f, c: own, from: null }); continue; }
           let best = null, bc = Infinity;
           prev.forEach((q) => {
@@ -158,6 +162,7 @@
         // Within each structure the plainest lines come first, so practice starts with clean 8th-note vocabulary.
         const near = (f, d) => Math.abs(f * d - Math.round(f * d)) < 0.04;
         d.licks.forEach((l) => {
+          l.chords.forEach((c) => { c[0] = symbol(c[0]); });
           l.clarity = l.notes.reduce((s, n) => { const f = n[1] - Math.floor(n[1]); return s + (near(f, 2) ? 1 : near(f, 4) || near(f, 3) ? 0.5 : 0); }, 0) / l.notes.length;
         });
         const band = (l) => Math.round(l.clarity * 10);   // steps of 10%, then easier and slower first
@@ -169,7 +174,7 @@
     },
     tunes() { if (!tunesP) tunesP = getJSON('data/tunes.json'); return tunesP; },
     FAMILIES, STRUCTURES, STRUCT_ORDER, INSTR, LEVEL_DOTS, FLAT, SHARP, CT, GUIDE,
-    rootOf, quality, spell, transposeChord, degree, finger, shape, view, devices, title, mod,
+    rootOf, quality, symbol, spell, transposeChord, degree, finger, shape, view, devices, title, mod,
     pretty: (s) => String(s).replace(/b(\d)/g, '♭$1').replace(/#(\d)/g, '♯$1')
   };
   window.JBData = Data;

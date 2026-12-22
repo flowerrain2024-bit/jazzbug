@@ -211,50 +211,9 @@
   const T0 = 120, SG = 22;                       // first string y, string gap
   const YB = T0 + 5 * SG + 26;                    // stems hang from the fret numbers down to the beams here
   const TAB_H = YB + 22;
-  function beatDiv(fr) {
-    for (const d of [1, 2, 4, 3, 6, 8, 5, 7]) if (fr.every((f) => Math.abs(f * d - Math.round(f * d)) < 0.04)) return d;
-    return 4;
-  }
-
-  // Transcriber's rhythm: a beat whose notes sit on a 5-, 6-, 7- or 8-part grid is re-read on the nearest
-  // plain grid (16ths, 8th triplets or 8ths) when every note still gets its own slot. Real quintuplets
-  // (five notes in one beat) stay as they are.
-  // notes (in order) onto slots 0..d-1 of a beat, one note per slot, least total distance
-  function fit(fr, d) {
-    const n = fr.length;
-    if (n > d) return null;
-    const INF = 1e9, cost = Array.from({ length: n + 1 }, () => new Array(d + 1).fill(INF)), from = Array.from({ length: n + 1 }, () => new Array(d + 1).fill(-1));
-    for (let s = 0; s <= d; s++) cost[0][s] = 0;
-    for (let j = 1; j <= n; j++) for (let s = j; s <= d; s++) {
-      // note j-1 sits in slot s-1, the previous note somewhere before it
-      let bestP = INF, arg = -1;
-      for (let p = j - 1; p <= s - 1; p++) if (cost[j - 1][p] < bestP) { bestP = cost[j - 1][p]; arg = p; }
-      if (j === 1) { bestP = 0; arg = 0; }
-      cost[j][s] = bestP + Math.abs(fr[j - 1] - (s - 1) / d); from[j][s] = arg;
-    }
-    let s = -1, b = INF;
-    for (let q = n; q <= d; q++) if (cost[n][q] < b) { b = cost[n][q]; s = q; }
-    const sl = new Array(n);
-    for (let j = n; j >= 1; j--) { sl[j - 1] = s - 1; s = from[j][s]; }
-    return sl;
-  }
+  // the starts as the rhythm reads them (js/rhythm.js)
   function simplify(v) {
-    const pos = v.notes.map((n) => n[1]);
-    const byBeat = {};
-    pos.forEach((p, i) => { const k = Math.floor(p + 1e-6); (byBeat[k] = byBeat[k] || []).push(i); });
-    Object.keys(byBeat).forEach((k) => {
-      const ids = byBeat[k], fr = ids.map((i) => pos[i] - k);
-      if ([1, 2, 3, 4].includes(beatDiv(fr))) return;
-      let best = null;
-      for (const d of [4, 3, 2]) {
-        const sl = fit(fr, d);
-        if (!sl) continue;
-        const err = fr.reduce((e, f, j) => e + Math.abs(f - sl[j] / d), 0);
-        if (Math.max(...fr.map((f, j) => Math.abs(f - sl[j] / d))) > 0.21) continue;   // too far from where it was played
-        if (!best || err < best.err - 1e-9) best = { err, d, sl };
-      }
-      if (best) ids.forEach((i, j) => { pos[i] = +k + best.sl[j] / best.d; });
-    });
+    const pos = JBRhythm.simplify(v.notes);
     return Object.assign({}, v, { notes: v.notes.map((n, i) => [n[0], pos[i], n[2]]) });
   }
 
@@ -328,7 +287,8 @@
       h += `<span class="t-note ${sk ? 'sk' : ''} ${close ? 'small' : ''}" data-i="${i}" style="left:${x(n[1])}px;top:${T0 + (s - 1) * SG}px">${f}</span>`;
     });
     // ---- rhythm ----
-    sv.push(rhythm(v, startB, nb, x, bpb));
+    sv.push(JBRhythm.draw(JBRhythm.plan(v.notes, bpb, startB, endB), startB, endB, {
+      x, y: (i) => T0 + (v.gtr[i][0] - 1) * SG + 2, fret: (i) => v.gtr[i][1], yB: YB, yR: T0 + 5 * SG + 3, left: L, right: W - R }));
     // ---- count ----
     if (ui.g.beat) for (let k = 0; k < nb; k++) {
       const b = startB + k;
@@ -345,112 +305,6 @@
 
     // filling the grammar rows can make the page scroll and the panel narrower: fit again once
     if (Math.abs(scroller.clientWidth - geo.cw) > 1 && !layout.again) { layout.again = true; layout(); layout.again = false; }
-  }
-
-  // Rhythm in the tab, the way tab books print it (stems hang from the fret numbers): stems, beams within a beat, flags, dots, tuplet numbers, rests.
-  function rhythm(v, startB, nb, x, bpb) {
-    const N = v.notes.length, out = [];
-    const yB = YB;
-    const top = (i) => T0 + (v.gtr[i][0] - 1) * SG + 11;   // just under the fret number
-    const rel = v.notes.map((n) => n[1] - startB);
-    const inBeat = Array.from({ length: nb }, () => []);
-    rel.forEach((r, i) => { const k = Math.floor(r + 1e-6); if (k >= 0 && k < nb) inBeat[k].push(i); });
-    let soundTo = -1;            // beat position (relative) the last note still sounds until
-    let covered = -1;            // beats taken by a long note value
-    const restAt = (xx, kind) => {
-      const y = T0 + 5 * SG + 3;                            // rests sit under the strings, never among the fret numbers
-      if (kind === 'q') out.push(`<path class="rest" d="M${xx - 2} ${y} l5 6 l-5 6 l5 6 m-1 0 c-5 -3 -6 4 -1 6"/>`);
-      else {
-        const hooks = kind === '16' ? 2 : 1;
-        let d = `M${xx + 4} ${y + 4} L${xx - 1} ${y + 22}`;
-        for (let j = 0; j < hooks; j++) d += ` M${xx - 3 - j * 2} ${y + 5 + j * 7} q3 3 ${7 - j} ${-1 + 0}`;
-        out.push(`<path class="rest" d="${d}"/>`);
-        for (let j = 0; j < hooks; j++) out.push(`<circle class="restdot" cx="${xx - 3 - j * 2}" cy="${y + 5 + j * 7}" r="2"/>`);
-      }
-    };
-    for (let k = 0; k < nb; k++) {
-      const ids = inBeat[k];
-      if (!ids.length) {
-        if (k > covered && soundTo < k + 0.5) restAt(x(startB + k + 0.5), 'q');
-        continue;
-      }
-      const fr = ids.map((i) => rel[i] - k);
-      const d = beatDiv(fr);
-      const us = fr.map((f) => Math.round(f * d));
-      const ends = ids.map((i, j) => {
-        if (j + 1 < ids.length) return us[j + 1];
-        const nxt = i + 1 < N ? rel[i + 1] : rel[i] + v.notes[i][2];
-        const len = Math.min(nxt - rel[i], Math.max(v.notes[i][2], 1 / d));
-        return Math.min(d, us[j] + Math.max(1, Math.round(len * d)));
-      });
-      // rest before the first note of the beat
-      if (us[0] > 0 && soundTo < k + 0.05) restAt(x(startB + k + us[0] / d / 2), us[0] / d <= 0.25 + 1e-6 ? '16' : '8');
-      const tuplet = [3, 5, 6, 7].includes(d);
-      const lv = ids.map((_, j) => {
-        const du = ends[j] - us[j];
-        if (du >= d) return 0;
-        if (tuplet) { const base = d === 3 ? 1 : 2; return du === 1 ? base : Math.max(1, base - 1); }
-        const val = du / d;
-        return val >= 0.5 ? 1 : val >= 0.25 ? 2 : 3;
-      });
-      const dots = ids.map((_, j) => !tuplet && [0.75, 0.375].some((q) => Math.abs((ends[j] - us[j]) / d - q) < 1e-6));
-      // a lone note on the beat that lasts: quarter, half, dotted half or whole
-      if (ids.length === 1 && us[0] === 0 && lv[0] === 0) {
-        const i = ids[0], nxt = i + 1 < N ? rel[i + 1] : rel[i] + v.notes[i][2];
-        let beats = Math.max(1, Math.min(Math.floor(nxt - rel[i] + 0.05), Math.round(v.notes[i][2] + 0.25), bpb - D.mod(startB + k, bpb)));
-        beats = Math.min(beats, 4);
-        const xx = x(startB + rel[i]);
-        if (beats < 4) out.push(`<line class="stem" x1="${xx}" y1="${top(i)}" x2="${xx}" y2="${yB}"/>`);
-        if (beats >= 2) out.push(`<circle class="hollow" cx="${xx}" cy="${beats >= 4 ? yB - 4 : yB}" r="3.6"/>`);
-        if (beats === 3) out.push(`<circle class="restdot" cx="${xx + 8}" cy="${yB - 2}" r="1.8"/>`);
-        covered = k + beats - 1;
-        soundTo = rel[i] + v.notes[i][2];
-        continue;
-      }
-      const xs = ids.map((i) => x(startB + rel[i]));
-      xs.forEach((xx, j) => {
-        out.push(`<line class="stem" x1="${xx}" y1="${top(ids[j])}" x2="${xx}" y2="${yB}"/>`);
-        if (dots[j]) out.push(`<circle class="restdot" cx="${xx + 6}" cy="${yB - 3}" r="1.8"/>`);
-      });
-      // beam groups: runs of notes with at least one beam, broken by rests inside the beat
-      let run = [];
-      const flush = () => {
-        if (run.length === 1) {
-          const j = run[0];
-          for (let l = 0; l < lv[j]; l++) out.push(`<path class="flag" d="M${xs[j]} ${yB - l * 6} l9 -8"/>`);
-        } else if (run.length > 1) {
-          for (let l = 1; l <= 3; l++) {
-            const yy = yB - (l - 1) * 6;
-            for (let r = 0; r < run.length; r++) {
-              const j = run[r];
-              if (lv[j] < l) continue;
-              const nj = run[r + 1];
-              if (nj !== undefined && lv[nj] >= l) out.push(`<line class="beam" x1="${xs[j]}" y1="${yy}" x2="${xs[nj]}" y2="${yy}"/>`);
-              else if (l > 1 && !(r > 0 && lv[run[r - 1]] >= l)) {
-                const dir = nj !== undefined ? 1 : -1;
-                out.push(`<line class="beam" x1="${xs[j]}" y1="${yy}" x2="${xs[j] + dir * 10}" y2="${yy}"/>`);
-              }
-            }
-          }
-        }
-        run = [];
-      };
-      ids.forEach((_, j) => {
-        if (j > 0 && ends[j - 1] < us[j]) {   // a rest inside the beat
-          flush();
-          restAt((xs[j - 1] + xs[j]) / 2, (us[j] - ends[j - 1]) / d <= 0.25 + 1e-6 ? '16' : '8');
-        }
-        if (lv[j] > 0) run.push(j); else flush();
-      });
-      flush();
-      if (ends[ends.length - 1] < d) restAt((xs[xs.length - 1] + x(startB + k + 1)) / 2, (d - ends[ends.length - 1]) / d <= 0.25 + 1e-6 ? '16' : '8');
-      if (tuplet) out.push(`<text class="tup" x="${(xs[0] + xs[xs.length - 1]) / 2}" y="${yB + 13}">${d}</text>`);
-      const li = ids[ids.length - 1];
-      soundTo = rel[li] + v.notes[li][2];
-      if (ends[ends.length - 1] < d && soundTo > k + 1) soundTo = k + 1;   // a short last note leaves a rest
-      covered = k;
-    }
-    return out.join('');
   }
 
   function beatName(p, bpb) {

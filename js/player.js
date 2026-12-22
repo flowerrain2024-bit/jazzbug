@@ -166,9 +166,9 @@
   const SCALE = { maj: [0, 2, 4, 5, 7, 9, 11], min: [0, 2, 3, 5, 7, 9, 10], dom: [0, 2, 4, 5, 7, 9, 10], sus: [0, 2, 5, 7, 9, 10], hd: [0, 1, 3, 5, 6, 8, 10], dim: [0, 2, 3, 5, 6, 8, 9, 11] };
   // rootless voicings, A and B forms (intervals above the root)
   function forms(sym) {
-    const q = D().quality(sym), x = sym.replace(/^[A-G][b#]?/, '');
+    const q = D().quality(sym), x = sym.replace(/♭/g, 'b').replace(/♯/g, '#').replace(/^[A-G][b#]?/, '');
     if (q === 'maj') return /^6|^69/.test(x) ? [[4, 7, 9, 14], [9, 14, 16, 19]] : [[4, 7, 11, 14], [11, 14, 16, 19]];
-    if (q === 'min') return /^m6|^m69/.test(x) ? [[3, 7, 9, 14], [9, 14, 15, 19]] : /^m(?:\^|maj|M)/.test(x) ? [[3, 7, 11, 14], [11, 14, 15, 19]] : [[3, 7, 10, 14], [10, 14, 15, 19]];
+    if (q === 'min') return /^m6|^m69/.test(x) ? [[3, 7, 9, 14], [9, 14, 15, 19]] : /^m\(?(?:\^|maj|M)/.test(x) ? [[3, 7, 11, 14], [11, 14, 15, 19]] : [[3, 7, 10, 14], [10, 14, 15, 19]];
     if (q === 'dom') return /alt|b9|#9|#5|\+/.test(x) ? [[4, 8, 10, 13], [10, 13, 16, 20]] : [[4, 9, 10, 14], [10, 14, 16, 21]];
     if (q === 'sus') return [[5, 7, 10, 14], [10, 14, 17, 19]];
     if (q === 'hd') return [[3, 6, 10, 12], [10, 12, 15, 18]];

@@ -412,7 +412,7 @@
 
   // ---------- master solos: the whole Weimar transcription in tab, played with the trio ----------
   let solosP = null;
-  const loadSolos = () => (solosP = solosP || fetch('data/solos.json').then((r) => { if (!r.ok) throw new Error('Could not load the solos'); return r.json(); }).catch((e) => { solosP = null; throw e; }));
+  const loadSolos = () => (solosP = solosP || fetch('data/solos.json').then((r) => { if (!r.ok) throw new Error('Could not load the solos'); return r.json(); }).then((d) => { Object.values(d.tunes).forEach((v) => v.forEach((s) => s.chords.forEach((c) => { c[0] = D.symbol(c[0]); }))); return d; }).catch((e) => { solosP = null; throw e; }));
   const INSTR = { g: 'guitar', as: 'alto sax', ts: 'tenor sax', ss: 'soprano sax', bs: 'baritone sax', tp: 'trumpet', tb: 'trombone', cl: 'clarinet', vib: 'vibraphone', p: 'piano', cor: 'cornet', bcl: 'bass clarinet', 'ts-c': 'C-melody sax' };
   const solo = () => (st.solos && st.solos.length ? st.solos[Math.min(st.soloI, st.solos.length - 1)] : null);
   function soloRange(s) {
@@ -435,54 +435,60 @@
     }
     if (st.soloTempo == null) st.soloTempo = s.tempo;
     const [b0] = soloRange(s);
-    chart.innerHTML = `<div class="solo-head"><span class="solo-name">${esc(s.performer)}</span><span class="dim">${esc(INSTR[s.instrument] || s.instrument)}${s.year ? ', ' + s.year : ''} · Weimar transcription · in ${esc(s.key.replace('-maj', '').replace('-min', ' minor').replace(/-.*/, ''))} as recorded · ${s.choruses.length} chorus${s.choruses.length === 1 ? '' : 'es'} of ${s.formBars} bars</span><span class="real-st">REAL SOLO</span></div>
+    chart.innerHTML = `<div class="solo-head"><span class="solo-name">${esc(s.performer)}</span><span class="dim">${esc(INSTR[s.instrument] || s.instrument)}${s.year ? ', ' + s.year : ''} · Weimar transcription · in ${esc(s.key.replace(/^([A-G])b/, '$1♭').replace(/^([A-G])#/, '$1♯').replace('-maj', '').replace('-min', ' minor').replace(/-.*/, ''))} as recorded · ${s.choruses.length} chorus${s.choruses.length === 1 ? '' : 'es'} of ${s.formBars} bars</span><span class="real-st">REAL SOLO</span></div>
       <div class="solo-tab" id="soloTab">${tabRows(s)}</div>`;
     st.noteEls = null;
     const fromHere = licks.licks.filter((l) => norm(l.tune) === norm(st.t.title) && l.performer === s.performer);
     side.innerHTML = `<div class="label">Master solos on this tune · Weimar</div>
       ${st.solos.map((x, i) => `<button class="solo-pick ${x === s ? 'on' : ''}" data-solo="${i}"><b>${esc(x.performer)}</b><span>${esc(INSTR[x.instrument] || x.instrument)}${x.year ? ' · ' + x.year : ''} · ${x.tempo} BPM</span></button>`).join('')}
-      ${loopBlk(b0, 'solo')}
+      ${loopBlk(b0, 'solo', (bar) => { const p = bar * s.bpb, c = chorusOf(s, p); return c ? Math.round((p - s.choruses[c - 1]) / s.bpb) + 1 + (s.choruses.length > 1 ? ` (chorus ${c})` : '') : 'pickup'; })}
       <div class="side-blk small" style="line-height: 1.55"><div class="label">Demo</div>
-        The guitar track plays the transcription with the trio; turn it off to play along. Fingering by Jazzbug. <span style="color: var(--blue)">Blue numbers</span> were moved an octave to fit the guitar.</div>
+        The guitar track plays the transcription with the trio; turn it off to play along. Fingering by Jazzbug: one hand position per phrase where the notes allow it. <span style="color: var(--blue)">Blue numbers</span>: the phrase was moved an octave to fit the guitar.</div>
       ${fromHere.length ? `<div class="side-blk"><div class="label">Lifted from this solo</div>${fromHere.slice(0, 4).map((l) => lickRow(l, D.rootOf(l.key))).join('')}</div>` : ''}`;
     syncTransport();
   }
-  const loopBlk = (b0, what) => `<div class="side-blk"><div class="label">Loop</div>
-    <p class="small" style="margin: 0">${st.loop ? `${st.loop[0] === st.loop[1] ? 'Bar ' + (st.loop[0] - b0 + 1) : `Bars ${st.loop[0] - b0 + 1}–${st.loop[1] - b0 + 1}`} <button class="key-btn small" id="loopClear" style="margin-left: 6px">Whole ${what}</button>` : 'Tap a bar to loop it; tap another to loop the bars between.'}</p></div>`;
+  const loopBlk = (b0, what, name = (bar) => bar - b0 + 1) => `<div class="side-blk"><div class="label">Loop</div>
+    <p class="small" style="margin: 0">${st.loop ? `${st.loop[0] === st.loop[1] ? 'Bar ' + name(st.loop[0]) : `Bars ${name(st.loop[0])} – ${name(st.loop[1])}`} <button class="key-btn small" id="loopClear" style="margin-left: 6px">Whole ${what}</button>` : 'Tap a bar to loop it; tap another to loop the bars between.'}</p></div>`;
 
-  // tab rows for a line {notes [pitch, beat, length, string, fret, octave?], chords, bpb, choruses, end}
+  // tab rows for a line {notes [pitch, beat, length, string, fret, octave?], chords, bpb, choruses, end},
+  // strictly in time, with the rhythm under the strings; bars with very fast notes get a row of their own
   function tabRows(s) {
-    const bpb = s.bpb, [b0, b1] = soloRange(s);
-    // a denser line gets fewer bars per row so every fret number has room
-    let dense = 0; const per = {}; s.notes.forEach((n) => { const k = Math.floor(n[1]); per[k] = (per[k] || 0) + 1; if (per[k] > dense) dense = per[k]; });
-    const perRow = dense > 2 ? 2 : 4;
-    const W = 900, L = 30, bw = (W - L - 6) / perRow, beatW = bw / bpb, T0 = 44, SG = 16;
+    const bpb = s.bpb, [b0, b1] = soloRange(s), pl = s.plan = s.plan || JBRhythm.plan(s.notes, bpb, b0 * bpb, b1 * bpb);
+    const W = 900, L = 30, full = W - L - 6, T0 = 52, SG = 16, yB = T0 + 5 * SG + 27, H = yB + 20;
+    const gap = {};   // the closest pair of notes in each bar, in beats
+    pl.pos.forEach((p, i) => { if (i + 1 < pl.pos.length) { const k = Math.floor(p / bpb + 1e-6); gap[k] = Math.min(gap[k] || 9, pl.pos[i + 1] - p); } });
+    const wide = (bar) => (gap[bar] || 9) * full / 2 / bpb < 17.5;
     const formBar = (bar) => { const p = bar * bpb, c = chorusOf(s, p); return c ? Math.round((p - s.choruses[c - 1]) / bpb) + 1 : null; };
     let ni = 0, h = '';
-    for (let r = b0; r < b1; r += perRow) {
-      const a = r * bpb, b = Math.min(b1, r + perRow) * bpb;
+    for (let r = b0, perRow; r < b1; r += perRow) {
+      perRow = wide(r) || (r + 1 < b1 && wide(r + 1)) ? 1 : 2;
+      const bw = full / perRow, beatW = bw / bpb, bars = Math.min(b1 - r, perRow);
+      const a = r * bpb, b = (r + bars) * bpb, right = L + bars * bw;
       let svg = `<text class="tab-l" x="4" y="${T0 + 2 * SG}">T</text><text class="tab-l" x="4" y="${T0 + 3 * SG + 2}">A</text><text class="tab-l" x="4" y="${T0 + 4 * SG + 4}">B</text>`;
-      for (let i = 0; i < 6; i++) svg += `<line class="str" x1="${L}" x2="${L + (b - a) / bpb * bw}" y1="${T0 + i * SG}" y2="${T0 + i * SG}"/>`;
-      for (let bar = r; bar < Math.min(b1, r + perRow); bar++) {
-        const x = L + (bar - r) * bw;
+      const xx = (p) => { const bar = Math.min(bars - 1, Math.floor((p - a) / bpb + 1e-6)); return L + bar * bw + 14 + (p - a - bar * bpb) * (bw - 14) / bpb; };   // a little room after each bar line
+      for (let i = 0; i < 6; i++) svg += `<line class="str" x1="${L}" x2="${right}" y1="${T0 + i * SG}" y2="${T0 + i * SG}"/>`;
+      for (let bar = r; bar < r + bars; bar++) {
+        const bx = L + (bar - r) * bw;
         const inLoop = st.loop && bar >= st.loop[0] && bar <= st.loop[1];
-        svg += `<rect class="bar-hit${inLoop ? ' loop' : ''}" data-bar="${bar}" x="${x}" y="0" width="${bw}" height="${T0 + 5 * SG + 14}"/>`;
-        svg += `<line class="bl" x1="${x}" x2="${x}" y1="${T0}" y2="${T0 + 5 * SG}"/>`;
+        svg += `<rect class="bar-hit${inLoop ? ' loop' : ''}" data-bar="${bar}" x="${bx}" y="0" width="${bw}" height="${H - 2}"/>`;
+        svg += `<line class="bl" x1="${bx}" x2="${bx}" y1="${T0}" y2="${T0 + 5 * SG}"/>`;
         const fb = formBar(bar);
-        if (fb) svg += `<text class="bn" x="${x + 3}" y="${T0 + 5 * SG + 12}">${fb}</text>`;
+        if (fb) svg += `<text class="bn" x="${bx + 3}" y="${T0 - 9}">${fb}</text>`;
       }
-      svg += `<line class="bl" x1="${L + (b - a) / bpb * bw}" x2="${L + (b - a) / bpb * bw}" y1="${T0}" y2="${T0 + 5 * SG}"/>`;
+      svg += `<line class="bl" x1="${right}" x2="${right}" y1="${T0}" y2="${T0 + 5 * SG}"/>`;
       s.chords.forEach((c) => {
         const starts = c[1] >= a && c[1] < b, carry = c[1] < a && c[1] + c[2] > a;
-        if (starts || carry) svg += `<text class="sc${carry ? ' carry' : ''}" x="${L + ((starts ? c[1] : a) - a) * beatW + 4}" y="18">${esc(D.pretty(c[0]).replace(/m7♭5/, 'ø7').replace(/dim7/, '°7'))}</text>`;
+        if (starts || carry) svg += `<text class="sc${carry ? ' carry' : ''}" x="${xx(starts ? c[1] : a) - 8}" y="20">${esc(D.pretty(c[0]).replace(/(^|\/)([A-G])b/g, '$1$2♭').replace(/(^|\/)([A-G])#/g, '$1$2♯').replace(/m7♭5/, 'ø7').replace(/dim7/, '°7'))}</text>`;
       });
-      while (ni < s.notes.length && s.notes[ni][1] < b) {
-        const n = s.notes[ni];
-        if (n[1] >= a) svg += `<text class="sn${n[5] ? ' oct' : ''}" data-i="${ni}" x="${L + (n[1] - a) * beatW + 7}" y="${T0 + (n[3] - 1) * SG + 4.5}">${n[4]}</text>`;
+      svg += JBRhythm.draw(pl, a, b, { x: xx, y: (i) => T0 + (s.notes[i][3] - 1) * SG, fret: (i) => s.notes[i][4], yB, yR: T0 + 5 * SG + 4, left: L, right });
+      while (ni < s.notes.length && pl.pos[ni] < b - 1e-6) {
+        const n = s.notes[ni], p = pl.pos[ni];
+        const room = Math.min(ni ? p - pl.pos[ni - 1] : 9, ni + 1 < pl.pos.length ? pl.pos[ni + 1] - p : 9) * beatW, tight = room < 21;
+        if (p >= a - 1e-6) svg += `<text class="sn${n[5] ? ' oct' : ''}${tight ? ' tight' : ''}${room < 16 ? ' tiny' : ''}" data-i="${ni}" x="${xx(p)}" y="${T0 + (n[3] - 1) * SG + (tight ? 4 : 5)}">${n[4]}</text>`;
         ni++;
       }
-      const cStart = s.choruses.length > 1 ? s.choruses.findIndex((x) => x >= a && x < b) : -1;
-      h += `<div class="srow" data-a="${a}" data-b="${b}">${cStart >= 0 ? `<span class="srow-c">Chorus ${cStart + 1}</span>` : ''}<svg viewBox="0 0 ${W} ${T0 + 5 * SG + 16}" class="ssvg">${svg}</svg></div>`;
+      const cStart = s.choruses.length > 1 ? s.choruses.findIndex((q) => q >= a && q < b) : -1;
+      h += `<div class="srow" data-a="${a}" data-b="${b}">${cStart >= 0 ? `<span class="srow-c">Chorus ${cStart + 1}</span>` : ''}<svg viewBox="0 0 ${W} ${H}" class="ssvg">${svg}</svg></div>`;
     }
     return h;
   }

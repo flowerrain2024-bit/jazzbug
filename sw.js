@@ -1,8 +1,8 @@
 // Jazzbug service worker: app files cached at install, fonts cached on first use.
 // Bump VERSION whenever any app file changes so iPads pick up the new build.
-const VERSION = 'jazzbug-0.5.2';
+const VERSION = 'jazzbug-0.6.0';
 const APP = [
-  './', 'index.html', 'css/app.css', 'js/store.js', 'js/check.js', 'js/data.js', 'js/player.js', 'js/input.js', 'js/vendor/abcjs-basic-min.js', 'js/notation.js', 'js/licks.js', 'js/tunes.js', 'js/app.js', 'data/licks.json', 'data/tunes.json', 'data/solos.json',
+  './', 'index.html', 'css/app.css', 'js/store.js', 'js/check.js', 'js/data.js', 'js/player.js', 'js/input.js', 'js/vendor/abcjs-basic-min.js', 'js/notation.js', 'js/rhythm.js', 'js/licks.js', 'js/tunes.js', 'js/app.js', 'data/licks.json', 'data/tunes.json', 'data/solos.json',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-512.png'
 ];
 const FONT_CACHE = 'jazzbug-fonts';

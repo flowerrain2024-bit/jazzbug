@@ -169,13 +169,18 @@ select.key-btn { appearance: none; -webkit-appearance: none; padding-right: 28px
 .tab-svg .str { stroke: var(--ink); stroke-opacity: .5; stroke-width: 1; }
 .tab-svg .bar { stroke: var(--ink); stroke-width: 4; }
 .tab-svg .beat { stroke: var(--ink2); stroke-opacity: .35; stroke-width: 1; stroke-dasharray: 2 3; }
-.tab-svg .stem, .tab-svg .flag { stroke: var(--ink); stroke-width: 1.6; fill: none; }
-.tab-svg .beam { stroke: var(--ink); stroke-width: 4; }
-.tab-svg .hollow { fill: var(--paper2); stroke: var(--ink); stroke-width: 1.6; }
-.tab-svg .rest { stroke: var(--ink2); stroke-opacity: .75; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.tab-svg .restdot { fill: var(--ink); }
-.tab-svg .rest + .restdot { fill: var(--ink2); }
-.tab-svg .tup { font-family: Oswald, sans-serif; font-size: 12px; fill: var(--ink); text-anchor: middle; }
+:is(.tab-svg, .ssvg) .stem, :is(.tab-svg, .ssvg) .flag { stroke: var(--ink); stroke-width: 1.6; fill: none; }
+:is(.tab-svg, .ssvg) .beam { stroke: var(--ink); stroke-width: 4; }
+:is(.tab-svg, .ssvg) .hollow { fill: var(--paper2); stroke: var(--ink); stroke-width: 1.6; }
+:is(.tab-svg, .ssvg) .rest { stroke: var(--ink2); stroke-opacity: .75; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+:is(.tab-svg, .ssvg) .restdot { fill: var(--ink); }
+:is(.tab-svg, .ssvg) .rest + .restdot { fill: var(--ink2); }
+:is(.tab-svg, .ssvg) .tup { font-family: Oswald, sans-serif; font-size: 12px; fill: var(--ink); text-anchor: middle; }
+:is(.tab-svg, .ssvg) .restbar { fill: var(--ink2); }
+:is(.tab-svg, .ssvg) .restdot.dim { fill: var(--ink2); }
+:is(.tab-svg, .ssvg) .tupb { fill: none; stroke: var(--ink); stroke-width: 1.2; }
+:is(.tab-svg, .ssvg) .tie { fill: none; stroke: var(--ink); stroke-width: 1.8; }
+:is(.tab-svg, .ssvg) .tied { font-family: 'Courier Prime', monospace; font-size: 14px; fill: var(--ink2); text-anchor: middle; paint-order: stroke; stroke: var(--paper2); stroke-width: 6px; }
 .tab-svg .contour { fill: none; stroke: var(--brass); stroke-width: 3; opacity: .55; stroke-linejoin: round; }
 .ink { position: absolute; left: 0; top: 0; border: none; background: transparent; pointer-events: none; z-index: 5; }
 .ink.active { pointer-events: auto; cursor: crosshair; touch-action: none; }
@@ -387,6 +392,8 @@ select.key-btn { appearance: none; -webkit-appearance: none; padding-right: 28px
 .ssvg .sc { font-family: 'Libre Baskerville', Georgia, serif; font-weight: 700; font-size: 18px; fill: var(--ink); }
 .ssvg .sc.carry { fill: var(--ink2); font-weight: 400; }
 .ssvg .sn { font-family: 'Courier Prime', monospace; font-weight: 700; font-size: 17px; fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--paper2); stroke-width: 4px; stroke-linejoin: round; }
+.ssvg .sn.tight { font-size: 14px; }
+.ssvg .sn.tiny { font-size: 11px; stroke-width: 2px; }
 .ssvg .sn.oct { fill: var(--blue); }
 .ssvg .sn.now { fill: var(--red); font-size: 20px; }
 .ssvg .bar-hit { fill: transparent; cursor: pointer; }
