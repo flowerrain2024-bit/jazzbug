@@ -2,24 +2,27 @@
 
 The tunes are copyrighted by their owners, so the result goes only into the private bundle (never committed, never online).
 
-Usage: python -I tools/build_openbook.py <openbook src/openbook dir> <data/tunes.json> <out jazzbug-private.json>
+Usage: python -I tools/build_openbook.py <openbook src/openbook dir> <data/tunes.json> <out jazzbug-private.json> [corrections dir]
 
 For each Jazzbug tune: find the openbook file by title, pick the best version (Real Book first), and read its melody and
 chords exactly as written: pitch spelling, note values, dots, ties, rests, triplets, slurs, articulations, repeats and
 endings, section letters, line breaks, Fine / D.C. / Coda. The app turns this into standard notation in any key.
+The corrections dir (private too) holds files named <tune id>.ly.tera, which are used instead of openbook's; a line
+"checked against <book>:" in the notes of a file is shown in the app.
 Every bar is checked against the time signature; a tune with a bad bar is reported and left out.
 """
 import os, re, sys, json
 from fractions import Fraction as F
 sys.stdout.reconfigure(encoding='utf-8')
 SRC, TUNES, OUT = sys.argv[1:4]
+FIXED = sys.argv[4] if len(sys.argv) > 4 else None
 SRC = '\\\\?\\' + os.path.abspath(SRC)   # long Windows paths
 
 PREFER = ['Real', 'Fake', 'Aebersold', 'Laurent', 'Wikifonia']
 STEP = {'c': 0, 'd': 1, 'e': 2, 'f': 3, 'g': 4, 'a': 5, 'b': 6}
 SEMI = [0, 2, 4, 5, 7, 9, 11]
 ACC = {'': 0, 'is': 1, 'es': -1, 's': -1, 'isis': 2, 'eses': -2, 'ses': -2}
-ALIAS = {'manha-de-carnaval-black-orpheus': 'Black Orpheus', 'corcovado': 'Quiet Nights Of Quiet Stars',
+ALIAS = {'on-green-dolphin-street': 'Green Dolphin Street', 'manha-de-carnaval-black-orpheus': 'Black Orpheus', 'corcovado': 'Quiet Nights Of Quiet Stars',
          'over-the-rainbow-somewhere': 'Somewhere Over The Rainbow', 'desafinado-original': 'Desafinado',
          'milestones-old': 'Milestones', 'girl-from-ipanema-the': 'The Girl From Ipanema'}
 
@@ -171,6 +174,11 @@ class Voice:
                 self.T.next(); flush(); segs += self.seq(); start = self.pos; continue
             if k == 'cmd' and v == '\\repeat':
                 flush(); segs += self.repeat(); start = self.pos; continue
+            if k == 'cmd' and v == '\\absolute':              # keep the repeats inside it
+                self.T.next(); flush(); self.absolute = True
+                if self.T.peek()[0] == 'open':
+                    self.T.next(); segs += self.seq()
+                self.absolute = False; start = self.pos; continue
             self.T.next()
             if k == 'note':
                 self.note([self.pitch(v)], v)
@@ -354,11 +362,6 @@ class Voice:
                 self.add({'k': 'part', 's': txt, 'p': self.pos})
         elif c == '\\markup':
             T.block_text()
-        elif c == '\\absolute':
-            self.absolute = True
-            if T.peek()[0] == 'open':
-                T.next(); self.seq()
-            self.absolute = False
         elif c == '\\relative':
             if T.peek()[0] == 'note':
                 k, v = T.next(); p = self.pitch(v, (0, 4)) if False else None
@@ -673,7 +676,8 @@ def chorus_window(order, chords, shift, tune):
         played += [(off + p - a, sym) for p, sym, *_ in chords if a - 1e-6 <= p < b - 1e-6]
         off += b - a
     total = off
-    played = [(t, root_pc(sym)) for t, sym in played if sym != 'NC']
+    total = float(total)                                  # plain numbers: fractions are far too slow here
+    played = [(float(t), root_pc(sym)) for t, sym in played if sym != 'NC']
     chart, pos = [], 0
     for bar in tune['bars']:
         for sym, beats in bar:
@@ -693,14 +697,14 @@ def chorus_window(order, chords, shift, tune):
     starts = sorted({t for t, _ in played if t < total - 4} | {0})
     for sc in (1, 2, 0.5):
         for o in starts:
-            if o > 64:
+            if o > 80:                                     # room for a 20-bar verse
                 break
             hit = sum(1 for x, r in grid if o + x * sc < total and at(o + x * sc) == r)
             score = hit / len(grid)
             if best is None or score > best[0] + 0.02:
                 best = (score, o, sc)
     score, o, sc = best
-    return fnum(o), sc, fnum(min(F * sc, total - o)), round(score, 2)
+    return fnum(round(o, 6)), sc, fnum(round(min(F * sc, total - o), 6)), round(score, 2)
 
 
 def best_shift(ob_chords, tune):
@@ -755,10 +759,12 @@ def main():
         if f.endswith('.ly.tera'):
             t = open(os.path.join(SRC, f), encoding='utf-8', errors='replace').read()
             files.setdefault(norm(attr(t, 'title') or f), (f, t))
+    fixed = {f[:-len('.ly.tera')]: (f, open(os.path.join(FIXED, f), encoding='utf-8').read())
+             for f in (os.listdir(FIXED) if FIXED else []) if f.endswith('.ly.tera')}
     tunes = json.load(open(TUNES, encoding='utf-8'))['tunes']
     out, report = {}, []
     for tune in tunes:
-        hit = files.get(norm(ALIAS.get(tune['id'], tune['title'])))
+        hit = fixed.get(tune['id']) or files.get(norm(ALIAS.get(tune['id'], tune['title'])))
         if not hit:
             report.append(f'--   {tune["id"]}: not in openbook'); continue
         fname, text = hit
@@ -786,6 +792,7 @@ def main():
             'chorus': dict(zip(('start', 'scale', 'len', 'fit'), chorus_window(v.order, ch, shift, tune))),
             'items': items, 'order': [[fnum(a), fnum(b)] for a, b in v.order],
             'chords': [[fnum(p), s, 1 if par else 0] for p, s, par in ch],
+            'checked': (re.findall(r'checked against ([^:\n]+):', text) or [''])[0],
             'parts': [[fnum(p), s] for p, s in parts], 'breaks': [fnum(p) for p in breaks]}
         nn = sum(1 for i in items if i['k'] == 'n')
         report.append(f'OK   {tune["id"]}: {ver}, {nn} notes, {fnum((v.pos - v.partial) / bar)} bars written, '

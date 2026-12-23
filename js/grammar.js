@@ -252,21 +252,21 @@
     if (b < st.last - 0.5) st.pass++; st.last = b; $('#chorusN').textContent = st.pass;
   }
   function sync() {
-    const on = JBPlayer.playing;
+    const on = JBPlayer.active;
     $('#tPlay').classList.toggle('down', on); $('#tPlay').classList.toggle('red', on);
     $('#tCount').classList.toggle('down', st.countIn); $('#tCount').classList.toggle('on', st.countIn);
     document.querySelectorAll('#gram .track').forEach((b) => b.classList.toggle('on', JBPlayer.tracks[b.dataset.track]));
     $('#bpm').textContent = st.tempo; $('#tempoR').value = st.tempo; $('#tempoReset').disabled = st.tempo === 100;
     $('#monBtn').textContent = 'Hear: ' + (JBInput.monitor ? 'ON' : 'OFF'); $('#inBtn').textContent = JBInput.on ? 'Stop input' : 'Listen';
   }
-  function setTempo(v) { st.tempo = Math.max(40, Math.min(320, Math.round(v))); save(); sync(); if (JBPlayer.playing) play(); }
+  function setTempo(v) { st.tempo = Math.max(40, Math.min(320, Math.round(v))); save(); sync(); if (JBPlayer.active) play(); }
 
   function wire() {
     const root = $('#gram');
     JBPlayer.onBeat = (b, countdown) => { if (!st || !st.line || !$('#soloTab')) return; if (b == null) $('#chorusN').textContent = countdown ? '–' : '1'; else now(b); };
     JBPlayer.onStop = () => { if (!st || !$('#tPlay')) return; document.querySelectorAll('#soloTab .now').forEach((x) => x.classList.remove('now')); st.k = -1; sync(); };
     // anything that changes the line keeps the band going
-    const redraw = (f) => { const was = JBPlayer.playing, top = $('#tnMain').scrollTop; if (was) JBPlayer.stop(); f(); draw(); $('#tnMain').scrollTop = top; if (was) play(); };
+    const redraw = (f) => { const was = JBPlayer.active, top = $('#tnMain').scrollTop; if (JBPlayer.playing) JBPlayer.stop(); f(); draw(); $('#tnMain').scrollTop = top; if (was) play(); };
     root.addEventListener('click', (e) => {
       const hit = e.target.closest('.bar-hit');
       if (hit) { const b = +hit.dataset.bar; redraw(() => { const l = st.loop; st.loop = !l ? [b, b] : l[0] === l[1] && b !== l[0] ? [Math.min(b, l[0]), Math.max(b, l[0])] : l[0] === b && l[1] === b ? null : [b, b]; }); return; }
@@ -287,7 +287,7 @@
       else if (t.id === 'loopClear') redraw(() => { st.loop = null; });
       else if (d.tempo) setTempo(d.tempo === 'orig' ? 100 : st.tempo + +d.tempo);
       else if (d.track) { JBPlayer.setTrack(d.track, !JBPlayer.tracks[d.track]); sync(); }
-      else if (t.id === 'tPlay') { if (JBPlayer.playing) JBPlayer.stop(); else play(); sync(); }
+      else if (t.id === 'tPlay') { JBPlayer.toggle(play); sync(); }
       else if (t.id === 'tStop') { JBPlayer.end(); sync(); }
       else if (t.id === 'tCount') { st.countIn = !st.countIn; sync(); }
       else if (t.id === 'inBtn') { if (JBInput.on) { JBInput.stop(); $('#inLabel').textContent = 'Off'; sync(); } else JBInput.start($('#inWave'), $('#inLabel'), $('#inLevel')).then(sync); }

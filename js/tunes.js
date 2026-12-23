@@ -385,14 +385,14 @@
     side.innerHTML = `${loopBlk(m.partial ? 1 : 0, 'head')}
       <div class="side-blk small" style="line-height: 1.55"><div class="label">Demo</div>
         The guitar track plays the head with the trio, in the key you pick, with the repeats and endings as written. Turn it off to play it yourself.</div>
-      <div class="side-blk small" style="line-height: 1.55"><div class="label">Source</div>${esc(m.title)} · ${esc(m.composer)}${year ? ' · © ' + year[0] : ''}<br>Lead sheet from openbook (${esc(m.version)} version), in your private bundle, on this device only.</div>`;
+      <div class="side-blk small" style="line-height: 1.55"><div class="label">Source</div>${esc(m.title)} · ${esc(m.composer)}${year ? ' · © ' + year[0] : ''}<br>Lead sheet from openbook (${esc(m.version)} version), in your private bundle, on this device only.${m.checked ? `<br>Checked against ${esc(m.checked)}.` : ''}</div>`;
     syncTransport();
   }
   // tap a bar to loop it, tap another to loop the bars between, tap inside the loop to clear it
   function tapBar(bar) {
     const L = st.loop;
     st.loop = !L ? [bar, bar] : L[0] === L[1] && bar !== L[0] ? [Math.min(bar, L[0]), Math.max(bar, L[0])] : bar >= L[0] && bar <= L[1] ? null : [bar, bar];
-    const was = JBPlayer.playing && st.playView === 'solo';
+    const was = JBPlayer.active && st.playView === 'solo';
     if (st.view === 'melody') { markLoop(); $('#side .side-blk').outerHTML = loopBlk(st.melody.partial ? 1 : 0, 'head'); } else drawLine();
     if (was) playSolo();
     syncTransport();
@@ -728,8 +728,57 @@
       }
       h += `</div></div>`;
     });
-    $('#chart').innerHTML = h;
+    $('#chart').innerHTML = h + (st.view === 'chart' ? '<p class="pk-hint small dim" id="pkHint"></p>' : ''); markPick();
   }
+
+  // ---------- hold a bar to pick the bars that loop: drag on, or pull the handles ----------
+  const picked = () => (st.view === 'chart' ? st.pick : null);
+  function markPick() {
+    const c = $('#chart'), p = picked(); if (!c) return;
+    c.querySelectorAll('.tb').forEach((b) => { const i = +b.dataset.i; b.classList.toggle('pk', !!p && i >= p[0] && i <= p[1]); b.classList.toggle('pk-a', !!p && i === p[0]); b.classList.toggle('pk-z', !!p && i === p[1]); });
+    const hint = $('#pkHint'); if (hint) hint.textContent = p ? `Play loops ${p[0] === p[1] ? 'bar ' + (p[0] + 1) : `bars ${p[0] + 1}–${p[1] + 1}`}. Tap outside the frame for the whole tune.` : 'Hold a bar to pick the bars you want to loop.';
+    if (!p) { c.querySelectorAll('.pk-h').forEach((x) => x.remove()); return; }
+    const o = c.getBoundingClientRect();
+    [['a', p[0]], ['z', p[1]]].forEach(([k, i]) => {
+      const b = c.querySelector(`.tb[data-i="${i}"]`); if (!b) return;
+      const r = b.getBoundingClientRect(), h = c.querySelector(`.pk-h[data-h="${k}"]`) || c.appendChild(document.createElement('span'));   // moved, never remade: a finger may be on it
+      h.className = 'pk-h'; h.dataset.h = k; h.style.left = (k === 'a' ? r.left : r.right) - o.left + 'px'; h.style.top = (r.top + r.bottom) / 2 - o.top + 'px';
+    });
+  }
+  function wirePick(root) {
+    let hold = 0, x0 = 0, y0 = 0, anchor = -1, before = null;
+    const barAt = (x, y) => { const e = document.elementsFromPoint(x, y).find((k) => k.classList.contains('tb')); return e ? +e.dataset.i : -1; };
+    const drop = () => { clearTimeout(hold); hold = 0; };
+    const begin = (i) => { anchor = i; before = st.pick ? st.pick.join() : ''; };
+    root.addEventListener('pointerdown', (e) => {
+      if (!st || !e.isPrimary || e.button) return; st.held = false; drop(); anchor = -1;
+      if (st.view !== 'chart') return;
+      const h = e.target.closest('.pk-h'), tb = e.target.closest('.tb');
+      if (h) { begin(h.dataset.h === 'a' ? st.pick[1] : st.pick[0]); st.held = true; e.preventDefault(); return; }
+      if (!tb) return;
+      x0 = e.clientX; y0 = e.clientY; const i = +tb.dataset.i;
+      hold = setTimeout(() => { hold = 0; if (!st) return; begin(i); st.held = true; st.pick = [i, i]; markPick(); }, 450);
+    });
+    // (on window: the finger may leave the chart while it drags)
+    const move = (e) => {
+      if (!st) return;
+      if (hold && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) drop();
+      if (anchor < 0) return;
+      const i = barAt(e.clientX, e.clientY); if (i < 0) return;
+      const p = [Math.min(anchor, i), Math.max(anchor, i)]; if (!st.pick || p[0] !== st.pick[0] || p[1] !== st.pick[1]) { st.pick = p; markPick(); }
+    };
+    const up = () => {
+      drop(); if (!st || anchor < 0) return; anchor = -1;
+      if (JBPlayer.active && (st.pick ? st.pick.join() : '') !== before) play(true);
+    };
+    const lost = () => up(), size = () => { if (st && st.pick) markPick(); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', lost); window.addEventListener('resize', size);
+    // once a bar is held, the finger draws the frame and does not scroll the page
+    root.addEventListener('touchmove', (e) => { if (anchor >= 0 && e.cancelable) e.preventDefault(); }, { passive: false });
+    root.addEventListener('contextmenu', (e) => { if (e.target.closest('#chart .tb, .pk-h')) e.preventDefault(); });
+    st.unwire = () => { drop(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', lost); window.removeEventListener('resize', size); };
+  }
+  function clearPick() { st.pick = null; markPick(); if (JBPlayer.active) play(true); }
 
   function lickRow(l, pc, note, lead) {
     const p = prog(l.id), fam = D.FAMILIES[l.family];
@@ -795,21 +844,31 @@
   }
 
   // ---------- playing ----------
-  function play() {
+  // on: it was playing already (the loop is counted in only once)
+  function play(on) {
     if (st.view === 'jam') { playJam(); syncTransport(); return; }
     if (st.view !== 'chart') { if (line()) playSolo(); syncTransport(); return; }
     const t = st.t, bpb = t.beatsPerBar, chords = [];
     t.bars.forEach((bar, i) => { let b = i * bpb; bar.forEach(([sym, beats]) => { chords.push([ascii(sym), b, beats]); b += beats; }); });
     st.chorus = 1; st.bar = -1; st.intro = false;
+    const p = picked(), quiet = on === true;
+    if (p) {
+      const a = p[0] * bpb, z = (p[1] + 1) * bpb, inside = chords.filter((c) => c[1] < z - 1e-6);
+      JBPlayer.play({ notes: [], chords }, {
+        tempo: st.tempo, loop: true, countIn: st.countIn && !quiet, feel: EVEN.has(t.style) ? 'EVEN' : 'SWING', style: t.style, bpb, startB: a, endB: z,
+        marks: t.sections.map((s) => s.bar), ending: inside[inside.length - 1][0]
+      });
+      st.playView = 'chart'; syncTransport(); return;
+    }
     JBPlayer.play({ notes: [], chords }, {
-      tempo: st.tempo, loop: true, countIn: st.countIn, feel: EVEN.has(t.style) ? 'EVEN' : 'SWING', style: t.style, bpb, startB: formOf()[0], endB: formOf()[1],
-      head: true, marks: t.sections.map((s) => s.bar), intro: st.countIn, ending: NAT[st.keyPc] + (st.orig.minor ? 'm6' : '6')
+      tempo: st.tempo, loop: true, countIn: st.countIn && !quiet, feel: EVEN.has(t.style) ? 'EVEN' : 'SWING', style: t.style, bpb, startB: formOf()[0], endB: formOf()[1],
+      head: true, marks: t.sections.map((s) => s.bar), intro: st.countIn && !quiet, ending: NAT[st.keyPc] + (st.orig.minor ? 'm6' : '6')
     });
     st.playView = 'chart';
     syncTransport();
   }
   function syncTransport() {
-    const on = JBPlayer.playing;
+    const on = JBPlayer.active;
     $('#tPlay').classList.toggle('down', on); $('#tPlay').classList.toggle('red', on);
     $('#tCount').classList.toggle('down', st.countIn); $('#tCount').classList.toggle('on', st.countIn);
     document.querySelectorAll('.tune .track').forEach((b) => b.classList.toggle('on', JBPlayer.tracks[b.dataset.track]));
@@ -827,7 +886,7 @@
     v = Math.max(40, Math.min(320, Math.round(v)));
     if (st.view === 'solo' && solo()) st.soloTempo = v; else st.tempo = v;
     save(); syncTransport();
-    if (JBPlayer.playing) play();
+    if (JBPlayer.active) play(!!picked());
   }
 
   function wireTune() {
@@ -840,8 +899,9 @@
       if (intro && !st.intro) { st.intro = true; $('#chorusN').textContent = 'Intro'; }
       if (!intro && st.intro && b != null) { st.intro = false; st.bar = -1; $('#chorusN').textContent = st.chorus; }
       const bar = b == null ? -1 : Math.floor(b / st.t.beatsPerBar + 1e-6);
+      if (st.playView === 'chart' && picked() && b != null && st.chorus !== (pass || 0) + 1) { st.chorus = (pass || 0) + 1; $('#chorusN').textContent = st.chorus; }
       if (bar === st.bar) return;
-      if (!intro && bar >= 0 && st.bar >= 0 && bar < st.bar) { if (st.playView !== 'jam') st.chorus++; $('#chorusN').textContent = st.chorus; }
+      if (!intro && bar >= 0 && st.bar >= 0 && bar < st.bar && !(st.playView === 'chart' && picked())) { if (st.playView !== 'jam') st.chorus++; $('#chorusN').textContent = st.chorus; }
       const old = document.querySelector('.tb.now'); if (old) old.classList.remove('now');
       st.bar = bar;
       const el = document.querySelector(`.tb[data-i="${bar}"]`);
@@ -858,7 +918,10 @@
       if (st.playView === 'jam') { st.jam = null; st.jamSig = null; st.intro = false; st.chorus = 1; st.playView = null; jamStage(); }
       st.playView = null; st.noteK = -1; st.rowNow = null; syncTransport();
     };
+    wirePick(root);
     root.addEventListener('click', (e) => {
+      if (st.held) { st.held = false; if (e.target.closest('#chart')) return; }   // the end of a hold is not a tap
+      if (picked() && e.target.closest('#tnMain') && !e.target.closest('.tb.pk, .tn-head, .tn-tabs, #side')) { clearPick(); return; }
       const hitBar = e.target.closest('.bar-hit');
       if (hitBar) { tapBar(+hitBar.dataset.bar); return; }
       const t = e.target.closest('button, a');
@@ -868,7 +931,7 @@
       if (t.dataset.view) { if (t.dataset.view !== st.view) { if (JBPlayer.playing) JBPlayer.stop(); st.view = t.dataset.view; st.loop = null; st.sect = null; st.secI = null; save(); drawAll(); } return; }
       if (t.dataset.solo) { if (JBPlayer.playing) JBPlayer.stop(); st.soloI = +t.dataset.solo; st.soloTempo = null; st.loop = null; save(); $('#tnMain').scrollTop = 0; drawAll(); return; }
       if (t.dataset.step || t.dataset.mine || t.dataset.swap || t.dataset.reroll || t.dataset.rejoin || t.dataset.sect) {
-        const was = JBPlayer.playing, top = $('#tnMain').scrollTop; if (was) JBPlayer.stop();
+        const was = JBPlayer.active, top = $('#tnMain').scrollTop; if (JBPlayer.playing) JBPlayer.stop();
         if (t.dataset.step) st.step = +t.dataset.step;
         if (t.dataset.rejoin) st.joinSeed++;
         if (t.dataset.sect) { const s = st.t.sections[+t.dataset.sect]; st.secI = s ? +t.dataset.sect : null; st.loop = s ? [s.bar, s.bar + s.bars - 1] : null; }
@@ -882,7 +945,7 @@
         if (t.dataset.set) st.set[t.dataset.set] = t.dataset.to === '1'; else st.set.solos = Math.max(1, Math.min(8, st.set.solos + +t.dataset.solos));
         JBStore.put('settings', 'jamSet', st.set).catch(() => {}); drawJam(); return;
       }
-      if (t.id === 'loopClear') { st.loop = null; st.secI = null; const was = JBPlayer.playing; drawLine(); if (was) playSolo(); return; }
+      if (t.id === 'loopClear') { st.loop = null; st.secI = null; const was = JBPlayer.active; drawLine(); if (was) playSolo(); return; }
       if (t.dataset.menu) { if (!menuWas) $('#' + t.dataset.menu).classList.add('open'); return; }
       // any way out to the licks (a lick, or the shelf for this structure) remembers this tune for the back button
       if (t.tagName === 'A' && /^#\/licks?\//.test(t.getAttribute('href') || '')) { try { sessionStorage.setItem('jbFrom', JSON.stringify({ href: location.hash, label: st.t.title.length > 28 ? st.t.title.slice(0, 26) + '…' : st.t.title })); } catch (err) {} return; }
@@ -890,11 +953,11 @@
       if (t.dataset.sec) { st.sect = st.sect === +t.dataset.sec ? null : +t.dataset.sec; drawChart(); drawSide(); return; }
       if (t.dataset.goseg) { st.sect = null; st.sel = +t.dataset.goseg; drawChart(); drawSide(); return; }
       if (t.classList.contains('tb')) { if (st.view !== 'chart') return; if (st.sect != null) { st.sect = null; st.sel = +t.dataset.seg; drawChart(); drawSide(); return; } const g = +t.dataset.seg; st.sel = g; document.querySelectorAll('.tb').forEach((b) => b.classList.toggle('sel', g >= 0 && +b.dataset.seg === g)); drawSide(); return; }
-      if (t.dataset.key) { st.keyPc = +t.dataset.key; st.shift = D.mod(st.keyPc - st.orig.pc, 12); save(); drawAll(); if (JBPlayer.playing) play(); return; }
+      if (t.dataset.key) { st.keyPc = +t.dataset.key; st.shift = D.mod(st.keyPc - st.orig.pc, 12); save(); drawAll(); if (JBPlayer.active) play(!!picked()); return; }
       if (t.dataset.tempo) { setTempo(t.dataset.tempo === 'orig' ? (st.view === 'solo' && solo() ? solo().tempo : TEMPO[st.t.style] || 140) : tempoNow() + +t.dataset.tempo); return; }
       if (t.dataset.track) { JBPlayer.setTrack(t.dataset.track, !JBPlayer.tracks[t.dataset.track]); syncTransport(); return; }
       if (t.id === 'numBtn') { st.numerals = !st.numerals; save(); drawAll(); return; }
-      if (t.id === 'tPlay') { if (JBPlayer.playing) JBPlayer.stop(); else play(); syncTransport(); return; }
+      if (t.id === 'tPlay') { JBPlayer.toggle(play); syncTransport(); return; }
       if (t.id === 'tStop') { JBPlayer.end(); syncTransport(); return; }
       if (t.id === 'tCount') { st.countIn = !st.countIn; syncTransport(); return; }
       if (t.id === 'inBtn') { if (JBInput.on) { JBInput.stop(); $('#inLabel').textContent = 'Off'; syncTransport(); } else JBInput.start($('#inWave'), $('#inLabel'), $('#inLevel')).then(syncTransport); return; }
@@ -911,7 +974,7 @@
   }
 
   function leave() {
-    if (st) { JBPlayer.stop(); JBPlayer.onBeat = null; JBPlayer.onStop = null; JBInput.stop(); JBInput.onFeedback = null; JBInput.onGain = null; st = null; }
+    if (st) { if (st.unwire) st.unwire(); JBPlayer.stop(); JBPlayer.onBeat = null; JBPlayer.onStop = null; JBInput.stop(); JBInput.onFeedback = null; JBInput.onGain = null; st = null; }
   }
 
   window.JBTunes = { backing, tabRows, transport, renderList, mountList, renderTune, mountTune, leave };

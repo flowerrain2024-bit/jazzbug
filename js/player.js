@@ -8,13 +8,21 @@
   const Audio = {
     ctx() {
       if (!ctx || ctx.state === 'closed') ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') ctx.resume();
+      if (ctx.state !== 'running') ctx.resume().catch(() => {});   // 'suspended', or 'interrupted' on the iPad after a call or the lock screen
       return ctx;
     },
     // after the mic opens on iOS the old engine can go silent: start a fresh one
     async reset() { if (ctx) { try { await ctx.close(); } catch (e) {} } ctx = null; return Audio.ctx(); }
   };
   window.JBAudio = Audio;
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ctx) Audio.ctx(); });
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  // is the engine's clock moving? After an interruption it can stand still although it was asked to go on
+  async function moving(ac) {
+    const t = ac.currentTime;
+    for (let i = 0; i < 40; i++) { if (ac.state === 'running' && ac.currentTime > t) return true; await nap(20); }
+    return false;
+  }
 
   const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -29,6 +37,14 @@
     }).then((list) => new Map(list)).catch((e) => { raw = null; throw e; });
     return raw;
   }
+  // puts every sound file that is not there yet into the offline store (the same one sw.js reads: SAMPLE_CACHE)
+  window.JBSounds = {
+    async store() {
+      const c = await caches.open('jazzbug-samples-1'), idx = await (await fetch('samples/index.json')).json(), miss = [];
+      for (const f of idx.files) if (!(await c.match('samples/' + f))) miss.push('samples/' + f);
+      await Promise.all(miss.map((u) => c.add(u))); return miss.length;
+    }
+  };
   function decode(ac, bytes) {
     return new Promise((res, rej) => {
       const p = ac.decodeAudioData(bytes.slice(0), res, rej);
@@ -392,7 +408,11 @@
 
   // ---------- transport ----------
   const Player = {
-    playing: false, onBeat: null, ready: false,
+    playing: false, ending: false, onBeat: null, ready: false,
+    // playing on, not just ringing out after Stop
+    get active() { return Player.playing && !Player.ending; },
+    // the Play key: start, or stop. While the band is still loading or rings out, it never cancels what you asked for
+    toggle(go) { if (!Player.active) go(); else if (Player._stop) Player.stop(); },
     tracks: { guitar: true, piano: true, bass: true, drums: true },
     gains: {},
     styleOf,
@@ -421,7 +441,13 @@
       const token = {};
       Player._token = token;
       Player.playing = true;
-      samplesFor(ac).then((S) => S, () => null).then((S) => { if (Player._token === token) start(ac, v, opts, S); });
+      const sounds = (a) => Promise.race([samplesFor(a).catch(() => null), nap(12000).then(() => null)]);   // no sounds in 12 s: the plain synth trio plays
+      (async () => {
+        let a = ac, S = await sounds(a);
+        if (Player._token !== token) return;
+        if (!(await moving(a)) && Player._token === token && !(window.JBInput && JBInput.on)) { a = await Audio.reset(); S = await sounds(a); }
+        if (Player._token === token) start(a, v, opts, S);
+      })();
     },
     setLoop(on) { if (Player._setLoop) Player._setLoop(on); },
     // end with a final chord on the next downbeat, then stop
@@ -432,7 +458,7 @@
     stop() {
       Player._token = null;
       if (Player._stop) Player._stop();
-      Player._stop = null; Player._setLoop = null; Player._end = null; Player.playing = false;
+      Player._stop = null; Player._setLoop = null; Player._end = null; Player.playing = false; Player.ending = false;
       if (Player.onBeat) Player.onBeat(null, 0);
       if (Player.onStop) Player.onStop();
     },
@@ -564,12 +590,13 @@
     function finale(tEnd) {
       const now = ac.currentTime;
       cutoff = tEnd; Player.clock.end = tEnd;
-      Player._end = null;
+      Player._end = null; Player.ending = true;
+      const mine = Player._stop;   // only this run may be stopped when its last chord has rung out
       const sym = opts.ending || chords[0][0];
       const r0 = D().rootOf(sym);
       fire({ k: 'p', v: voiceLead(sym, null).concat([60 + r0 > 66 ? 48 + r0 : 60 + r0]), vel: 0.5, d: 3 / spb * 1 }, tEnd);
       if (S) { bassNote(ac, G.bass, S, 28 + D().mod(r0 - 4, 12), tEnd, 0.7, 3); drum(ac, G.drums, S, 'crash', tEnd, 0.6); drum(ac, G.drums, S, 'kick', tEnd, 0.5); }
-      setTimeout(() => { if (Player._stop && cutoff === tEnd) Player.stop(); }, (tEnd - now + 3.2) * 1000);
+      setTimeout(() => { if (mine && Player._stop === mine) Player.stop(); }, (tEnd - now + 3.2) * 1000);
     }
   }
   window.JBPlayer = Player;

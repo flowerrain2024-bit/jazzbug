@@ -107,7 +107,9 @@
       // Look for a new build whenever the app comes back to the front (iPad apps are rarely fully closed).
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
       return navigator.serviceWorker.ready;
-    }).then(() => {
+    }).then(async () => {
+      // the band's sounds belong to it: without them the app would fall back to plain synth sounds offline
+      flag.textContent = 'Storing the sounds…'; await JBSounds.store();
       flag.textContent = 'Ready offline'; flag.classList.add('ok');
     }).catch((e) => { flag.textContent = 'Offline not available: ' + e.message; });
     // A new build took over: reload once so the page runs the new files.

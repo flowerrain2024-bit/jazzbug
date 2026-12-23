@@ -347,7 +347,7 @@
     it.notes.forEach((n, k) => { const nx = it.notes[k + 1]; if (nx && n[1] + n[2] > nx[1] + EPS) n[2] = Math.max(0.125, nx[1] - n[1]); if (n[1] + n[2] > it.end) n[2] = it.end - n[1]; });
     if (JSON.stringify(it.notes) === before) return;
     it.edited = true; st.undo.push([before, i]); if (st.undo.length > 60) st.undo.shift();
-    store(); const was = JBPlayer.playing; draw(); if (was && st.src === 'tab') play();
+    store(); const was = JBPlayer.active; draw(); if (was && st.src === 'tab') play();
   }
   function store() {
     const it = st.it;
@@ -432,7 +432,7 @@
     if (b < st.last - 0.5) st.pass++; st.last = b; $('#chorusN').textContent = st.pass;
   }
   function sync() {
-    const on = JBPlayer.playing, usual = st.page === 'room' ? st.bg.tempo : st.it.tempo; if (!$('#tPlay')) return;
+    const on = JBPlayer.active, usual = st.page === 'room' ? st.bg.tempo : st.it.tempo; if (!$('#tPlay')) return;
     $('#tPlay').classList.toggle('down', on); $('#tPlay').classList.toggle('red', on); $('#tPlay').disabled = !!st.rec;
     $('#tCount').classList.toggle('down', st.countIn); $('#tCount').classList.toggle('on', st.countIn);
     document.querySelectorAll('#crt .track').forEach((b) => b.classList.toggle('on', JBPlayer.tracks[b.dataset.track]));
@@ -446,7 +446,7 @@
     if (st.page === 'room') { st.tempos[bkId()] = st.tempo; save(); }
     if (st.page === 'take' && st.src === 'rec' && st.tempo !== st.it.tempo) { st.src = 'tab'; side(); }      // a recording has one tempo: at another one the tab plays
     if (st.page === 'lick') { st.it.tempo = st.tempo; if (st.it.notes.length) store(); }
-    sync(); if (JBPlayer.playing) play();
+    sync(); if (JBPlayer.active) play();
   }
 
   function wire(root) {
@@ -464,7 +464,7 @@
       if (r && r.armed && !r.done) { r.done = true; finish(r); }
       document.querySelectorAll('#soloTab .now, .room-bars .now').forEach((x) => x.classList.remove('now')); sync();
     };
-    const redraw = (f) => { const was = JBPlayer.playing; if (was) JBPlayer.stop(); f(); draw(); if (was) play(); };
+    const redraw = (f) => { const was = JBPlayer.active; if (JBPlayer.playing) JBPlayer.stop(); f(); draw(); if (was) play(); };
     root.addEventListener('click', (e) => {
       if (!st) return;
       if (e.target.closest('#soloTab')) {
@@ -481,7 +481,7 @@
       if (d.tab) { if (st.rec || d.tab === st.tab) return; if (JBPlayer.playing) JBPlayer.stop(); st.tab = d.tab; st.note = ''; st.stageSig = null; save(); drawRoom(); $('#tnMain').scrollTop = 0; }
       else if (d.back) { JBStore.put('settings', 'create', { tab: st.page === 'take' ? 'takes' : 'licks', bk: st.bk, lag: st.lag, tempos: st.tempos }).catch(() => {}).then(() => { location.hash = '#/create'; }); }
       else if (d.over) { if (JBPlayer.playing) JBPlayer.stop(); const i = d.over.indexOf(':'), kind = d.over.slice(0, i); st.bk = { kind, id: d.over.slice(i + 1), keyPc: kind === 'struct' ? (st.bk.kind === 'struct' ? st.bk.keyPc : 0) : null }; setBacking(); st.stageSig = null; save(); drawRoom(); }
-      else if (d.key && st.page === 'room') { const was = JBPlayer.playing; if (was) JBPlayer.stop(); st.bk = Object.assign({}, st.bk, { keyPc: +d.key }); setBacking(); st.stageSig = null; save(); drawRoom(); if (was) play(); }
+      else if (d.key && st.page === 'room') { const was = JBPlayer.active; if (JBPlayer.playing) JBPlayer.stop(); st.bk = Object.assign({}, st.bk, { keyPc: +d.key }); setBacking(); st.stageSig = null; save(); drawRoom(); if (was) play(); }
       else if (d.key || d.struct) redraw(() => { const it = st.it; if (d.key) it.keyPc = +d.key; else it.structure = d.struct; if (!it.notes.length) { const b = backing({ kind: 'struct', id: it.structure, keyPc: it.keyPc }); it.chords = b.chords; it.end = b.L; } else store(); });
       else if (d.mode) redraw(() => { st.mode = d.mode; st.sel = null; st.cur = null; });
       else if (d.src) redraw(() => { st.src = d.src; if (d.src === 'rec') st.tempo = st.it.tempo; });
@@ -495,7 +495,7 @@
       else if (d.step) { st.step = +d.step; side(); }
       else if (d.tempo) setTempo(d.tempo === 'orig' ? (st.page === 'room' ? st.bg.tempo : st.it.tempo) : st.tempo + +d.tempo);
       else if (d.track) { JBPlayer.setTrack(d.track, !JBPlayer.tracks[d.track]); sync(); }
-      else if (t.id === 'tPlay') { if (st.rec) return; if (JBPlayer.playing) JBPlayer.stop(); else play(); sync(); }
+      else if (t.id === 'tPlay') { if (st.rec) return; JBPlayer.toggle(play); sync(); }
       else if (t.id === 'tStop') { JBPlayer.end(); sync(); }
       else if (t.id === 'tCount') { st.countIn = !st.countIn; sync(); }
       else if (t.id === 'inBtn') { if (JBInput.on) { JBInput.stop(); $('#inLabel').textContent = 'Off'; sync(); } else JBInput.start($('#inWave'), $('#inLabel'), $('#inLevel')).then(sync); }

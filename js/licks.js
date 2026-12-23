@@ -455,7 +455,7 @@
     const a = (-135 + (cur.tempo - 40) / 260 * 270) * Math.PI / 180;
     const ln = $('#knobLine'); ln.setAttribute('x2', (26 + 13 * Math.sin(a)).toFixed(1)); ln.setAttribute('y2', (26 - 13 * Math.cos(a)).toFixed(1));
     saveProg(cur.lick.id, { tempo: cur.tempo });
-    if (JBPlayer.playing) play();
+    if (JBPlayer.active) play();
   }
   function drawStamps() {
     const p = prog(cur.lick.id);
@@ -468,7 +468,7 @@
     syncTransport();
   }
   function syncTransport() {
-    const on = JBPlayer.playing;
+    const on = JBPlayer.active;
     $('#tPlay').classList.toggle('down', on); $('#tPlay').classList.toggle('red', on);
     $('#playIcon').innerHTML = on ? '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' : '<path d="M7 4l13 8-13 8z"/>';
     $('#tLoop').classList.toggle('down', ui.loop); $('#tLoop').classList.toggle('on', ui.loop);
@@ -507,15 +507,15 @@
       const id = t.id;
       if (t.dataset.stamp) { const n = +t.dataset.stamp; saveProg(cur.lick.id, { level: prog(cur.lick.id).level === n ? n - 1 : n, key: cur.keyPc }); /* the key it was stamped in counts for tune coverage */ drawStamps(); }
       else if (id === 'like') { saveProg(cur.lick.id, { like: !prog(cur.lick.id).like }); drawStamps(); }
-      else if (t.dataset.key) { cur.keyPc = +t.dataset.key; saveProg(cur.lick.id, { key: cur.keyPc }); const was = JBPlayer.playing; layout(); if (was) play(); }
+      else if (t.dataset.key) { cur.keyPc = +t.dataset.key; saveProg(cur.lick.id, { key: cur.keyPc }); const was = JBPlayer.active; layout(); if (was) play(); }
       else if (t.dataset.g) { ui.g[t.dataset.g] = !ui.g[t.dataset.g]; if (t.dataset.g === 'beat') layout(); else drawGrammar(); }
       else if (t.dataset.heard) { ui.heard = t.dataset.heard === 'true'; drawGrammar(); }
       else if (t.dataset.track) { JBPlayer.setTrack(t.dataset.track, !JBPlayer.tracks[t.dataset.track]); }
       else if (t.dataset.tempo) { setTempo(t.dataset.tempo === 'orig' ? cur.lick.tempo : cur.tempo + +t.dataset.tempo); }
       else if (t.dataset.ink) { ui.ink = t.dataset.ink; ui.tool = 'pen'; sizeInk(); }
-      else if (id === 'tPlay') { if (JBPlayer.playing) JBPlayer.stop(); else play(); }
+      else if (id === 'tPlay') { JBPlayer.toggle(play); }
       else if (id === 'tStop') JBPlayer.stop();
-      else if (id === 'tStart') { if (JBPlayer.playing) play(); }
+      else if (id === 'tStart') { if (JBPlayer.active) play(); }
       else if (id === 'tLoop') { ui.loop = !ui.loop; JBPlayer.setLoop(ui.loop); }
       else if (id === 'tCount') ui.countIn = !ui.countIn;
       else if (id === 'lSkel') { ui.skel = !ui.skel; layout(); }

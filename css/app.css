@@ -475,3 +475,13 @@ button.sec-l:disabled { cursor: default; opacity: 1; }
 .road.on { background: var(--paper); box-shadow: inset 4px 0 0 var(--red); padding-left: 12px; }
 .t-key:disabled { opacity: .45; }
 .tn-side > .side-blk:first-child { border-top: none; padding-top: 0; }
+/* the frame around the bars that loop */
+#chart { position: relative; }
+#chart .tb { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.tb.pk { --pl: 0px; --pr: 0px; background: rgba(179, 38, 30, .1); box-shadow: inset 0 3px var(--red), inset 0 -3px var(--red), inset var(--pl) 0 var(--red), inset var(--pr) 0 var(--red); }
+.tb.pk-a { --pl: 4px; }
+.tb.pk-z { --pr: -4px; }
+.tb.pk.now { outline: none; background: rgba(179, 38, 30, .28); }
+.pk-h { position: absolute; z-index: 3; width: 44px; height: 64px; margin: -32px 0 0 -22px; touch-action: none; cursor: ew-resize; }
+.pk-h::after { content: ''; position: absolute; left: 13px; top: 23px; width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; background: var(--red); border: 2px solid var(--paper); }
+.pk-hint { margin: 12px 0 0; }
