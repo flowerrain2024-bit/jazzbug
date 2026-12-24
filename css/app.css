@@ -63,7 +63,7 @@ body:has(.lick) .foot, body:has(.tune) .foot { margin-top: 8px; padding-top: 6px
 .display { font-family: 'Abril Fatface', serif; }
 
 /* home */
-.home { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 48px; align-items: center; min-height: 640px; }
+.home { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 48px; align-items: start; min-height: 640px; }
 .wordmark { margin: 18px 0 10px; line-height: .86; font-family: 'Playfair Display', serif; font-style: italic; font-weight: 900; }
 .wordmark .jazz { display: block; font-size: 178px; color: var(--red); text-shadow: 6px 6px 0 var(--ink); letter-spacing: -.02em; }
 .wordmark .bug { display: block; font-size: 146px; color: var(--ink); text-shadow: 6px 6px 0 var(--red); margin-left: 12px; }
@@ -485,3 +485,50 @@ button.sec-l:disabled { cursor: default; opacity: 1; }
 .pk-h { position: absolute; z-index: 3; width: 44px; height: 64px; margin: -32px 0 0 -22px; touch-action: none; cursor: ew-resize; }
 .pk-h::after { content: ''; position: absolute; left: 13px; top: 23px; width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; background: var(--red); border: 2px solid var(--paper); }
 .pk-hint { margin: 12px 0 0; }
+
+/* ---------- 1.1: tuner and the music on the home page ---------- */
+.fork { padding: 0 10px; }
+.fork.on { background: var(--ink); color: var(--paper); }
+.tuner { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 36px; align-items: start; }
+.tu-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.tu-case { background: #2B2520; border-radius: 14px; padding: 16px; box-shadow: 0 6px 0 rgba(0,0,0,.25); }
+.tu-face { background: #F3E9D2; border-radius: 6px; position: relative; overflow: hidden; }
+.tu-face svg { display: block; width: 100%; height: min(380px, 42vh); }
+.tu-num { font-family: Oswald, sans-serif; font-size: 18px; fill: #1E1A16; }
+.tu-side { font-family: Oswald, sans-serif; font-size: 16px; letter-spacing: 3px; fill: #5A4C3C; }
+.tu-cents { font-family: Caveat, cursive; font-size: 26px; fill: #7A5718; }
+#tuNeedle { transform-origin: 380px 340px; transform: rotate(-45deg); transition: transform .12s linear, opacity .3s; }
+#tuNeedle.off { opacity: .25; }
+.tu-model { position: absolute; left: 22px; top: 16px; font-family: Oswald, sans-serif; font-size: 13px; letter-spacing: .16em; color: #5A4C3C; }
+.tu-stamp { position: absolute; right: 22px; top: 18px; padding: 4px 12px; border: 3px double; transform: rotate(-5deg); font-family: Oswald, sans-serif; font-weight: 600; font-size: 16px; letter-spacing: .14em; color: #5A4C3C; }
+.tu-stamp.ok { color: #56651F; } .tu-stamp.no { color: #B3261E; }
+.tu-read { display: flex; align-items: center; gap: 28px; }
+.tu-note { min-width: 190px; font-family: 'Abril Fatface', serif; font-size: 112px; line-height: .95; color: var(--red); text-shadow: 4px 4px 0 var(--blue); white-space: nowrap; }
+.tu-note small { font-size: 44px; color: var(--ink); text-shadow: none; }
+.tu-hz { font-family: 'Courier Prime', monospace; font-weight: 700; font-size: 34px; }
+.tu-strings { display: flex; gap: 10px; }
+.tu-str { flex: 1; min-height: 60px; background: var(--paper2); color: var(--ink); border: 2px solid var(--ink); border-radius: 4px; box-shadow: 0 4px 0 var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.tu-str b { font-family: 'Abril Fatface', serif; font-weight: 400; font-size: 24px; line-height: 1.1; }
+.tu-str span { font-family: Oswald, sans-serif; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+.tu-str.hear { border-color: var(--red); color: var(--red); }
+.tu-str.on { background: var(--ink); color: var(--paper); box-shadow: 0 1px 0 var(--ink); transform: translateY(3px); }
+.tu-side-col { display: flex; flex-direction: column; gap: 16px; }
+.tu-card { display: flex; flex-direction: column; gap: 12px; }
+.tu-card > .key-btn { justify-content: center; }
+.tu-ref { display: flex; align-items: center; justify-content: space-between; text-align: center; }
+.tu-ref b { display: block; font-family: 'Abril Fatface', serif; font-weight: 400; font-size: 40px; line-height: 1; }
+.radio { display: flex; align-items: center; gap: 14px; margin-top: 26px; padding: 12px 16px; border: 2px solid var(--ink); border-radius: 4px; background: var(--paper2); max-width: 680px; }
+.rd-disc { flex: none; animation: jbspin 3s linear infinite paused; }
+.radio.on .rd-disc { animation-play-state: running; }
+@keyframes jbspin { to { transform: rotate(360deg); } }
+.rd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rd-title { font-style: italic; font-size: 17px; color: var(--ink); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rd-auto { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; border: none; background: transparent; font-family: Oswald, sans-serif; text-transform: uppercase; letter-spacing: .1em; font-size: 12px; }
+.rd-auto i { position: relative; width: 38px; height: 22px; border: 2px solid var(--ink); border-radius: 11px; }
+.rd-auto i::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); transition: left .15s; }
+.rd-auto[aria-checked=true] i { background: var(--red); }
+.rd-auto[aria-checked=true] i::after { left: 18px; background: #F3E9D2; }
+@media (max-width: 1100px) { .tuner { grid-template-columns: 1fr; } }
+.tu-in { background: #2B2520; color: #F3E9D2; border-radius: 4px; padding: 10px 12px; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
+.tu-in canvas { background: transparent; border: none; }
+.tu-ref .key-btn { font-size: 22px; min-width: 44px; justify-content: center; }

@@ -31,6 +31,7 @@
             <div><b>14</b><span class="label">Structures</span></div>
             <div><b style="color: var(--blue)">100</b><span class="label">Standards</span></div>
           </div>
+          ${window.JBRadio.render()}
         </div>
         <div class="cards">
           <div class="card">
@@ -69,6 +70,7 @@
     tune: () => window.JBTunes.renderTune(),
     grammar: () => (location.hash.split('/')[2] ? window.JBGrammar.renderCard() : window.JBGrammar.renderDrawer()),
     create: () => window.JBCreate.render(),
+    tuner: () => window.JBTuner.render(),
     check: () => window.JBCheck.render()
   };
 
@@ -81,9 +83,12 @@
     if (window.JBTunes) window.JBTunes.leave();
     if (window.JBGrammar) window.JBGrammar.leave();
     if (window.JBCreate) window.JBCreate.leave();
+    window.JBTuner.leave(); window.JBRadio.leave();
     view.innerHTML = page();
     const nav = name === 'lick' ? 'licks' : name === 'tune' ? 'tunes' : name;
     document.querySelectorAll('[data-route]').forEach((a) => a.classList.toggle('on', a.dataset.route === nav));
+    if (name === 'home' || !pages[name]) window.JBRadio.mount();
+    if (name === 'tuner') window.JBTuner.mount();
     if (name === 'check') window.JBCheck.mount(view);
     if (name === 'licks') window.JBLicks.mountLibrary(parts[1] ? decodeURIComponent(parts[1]) : null);
     if (name === 'tunes') window.JBTunes.mountList();

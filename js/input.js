@@ -32,11 +32,15 @@
     async start(canvas, label, levelEl) {
       if (st) return;
       if (window.JBPlayer && JBPlayer.playing) JBPlayer.stop();
-      st = { stopped: false };
+      const me = st = { stopped: false };
+      const gone = () => { if (st === me) return false; stream.getTracks().forEach((t) => t.stop()); return true; };   // stopped while it was still opening
       let stream;
-      try { stream = await open(); } catch (e) { st = null; label.textContent = 'No input: ' + e.message; return; }
+      try { stream = await open(); } catch (e) { if (st === me) { st = null; label.textContent = 'No input: ' + e.message; } return; }
+      if (gone()) return;
       const ac = await JBAudio.reset();
+      if (gone()) return;
       try { await ac.resume(); } catch (e) {}
+      if (gone()) return;
       const src = ac.createMediaStreamSource(stream);
       const split = ac.createChannelSplitter(2), mono = ac.createGain();
       mono.channelCount = 1; mono.channelCountMode = 'explicit'; mono.channelInterpretation = 'discrete';

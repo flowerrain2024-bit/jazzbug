@@ -703,6 +703,21 @@
     st.jam = null; jamStage();
     syncTransport();
   }
+  // a whole performance of any tune in its own key, for the music on the home page: head, solos, head out
+  async function performance(t) {
+    const data = await load(), p = await loadPrivate(), x = p && p.melodies[t.id], orig = tuneKey(t), was = st;
+    // the jam helpers below work on the open tune, so this tune stands in for it while they run (nothing here waits)
+    st = { t, data, orig, keyPc: orig.pc, shift: 0, segs: barSegs(t), loop: null, melody: x && x.items ? { ...x } : null, view: 'jam' };
+    try {
+      const bpb = t.beatsPerBar, tempo = TEMPO[t.style] || 140, [F0, F1] = formOf(), one = (F1 - F0) * 60 / tempo, n = Math.max(2, Math.min(8, Math.round(200 / one)));
+      let head = null; try { head = headLine(); } catch (e) { head = null; }
+      const solo = () => ({ notes: bandSolo(), head: false }), passes = [head ? { notes: head, head: true } : solo()];
+      while (passes.length < n - (n > 2 ? 1 : 0)) passes.push(solo());
+      if (n > 2) passes.push(head ? { notes: head, head: true } : solo());
+      return { v: { notes: [], chords: impData().chords }, opts: { tempo, intro: true, feel: EVEN.has(t.style) ? 'EVEN' : 'SWING', style: t.style, bpb, startB: F0, endB: F1,
+        marks: t.sections.map((s) => s.bar), ending: NAT[orig.pc] + (orig.minor ? 'm6' : '6'), passes } };
+    } finally { st = was; }
+  }
   function jamStage(pass, b, intro) {
     const L = st.jam || setList(), el = $('#jamNow'), on = pass != null && L[pass];
     if (!el) return;
@@ -998,5 +1013,5 @@
     if (st) { if (st.unwire) st.unwire(); JBPlayer.stop(); JBPlayer.onBeat = null; JBPlayer.onStop = null; JBInput.stop(); JBInput.onFeedback = null; JBInput.onGain = null; st = null; }
   }
 
-  window.JBTunes = { backing, tabRows, transport, renderList, mountList, renderTune, mountTune, leave };
+  window.JBTunes = { backing, performance, tabRows, transport, renderList, mountList, renderTune, mountTune, leave };
 })();
