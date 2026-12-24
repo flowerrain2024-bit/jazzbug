@@ -532,3 +532,42 @@ button.sec-l:disabled { cursor: default; opacity: 1; }
 .tu-in { background: #2B2520; color: #F3E9D2; border-radius: 4px; padding: 10px 12px; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
 .tu-in canvas { background: transparent; border: none; }
 .tu-ref .key-btn { font-size: 22px; min-width: 44px; justify-content: center; }
+
+/* ---------- 1.2: edit chords and structures ---------- */
+.mine-lab { margin-left: 12px; padding: 0 8px; border: 3px double var(--red); color: var(--red); font-family: Oswald, sans-serif; font-weight: 600; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+.mine-lab[hidden], #editBtn[hidden] { display: none; }
+#editBtn.on { background: var(--red); color: #F3E9D2; }
+.tb.eb { height: 92px; padding: 0; overflow: visible; }
+.ecs { display: flex; height: 54px; padding-top: 3px; }
+.ec { min-width: 0; padding: 12px 2px 0 7px; border: none; background: transparent; color: var(--ink); text-align: left; white-space: nowrap; font-size: 17px; line-height: 1.1; border-radius: 3px; touch-action: manipulation; }
+.ec b, .ec span { font-weight: 700; }
+.ec span { font-size: 14px; }
+.ec.thin { padding: 12px 0 0 4px; font-size: 14px; } .ec.thin span { display: block; font-size: 10.5px; }
+.ec.new { color: var(--blue); }
+.ec.cur { background: var(--ink); color: var(--paper); }
+.ec.es-on { background: rgba(179, 38, 30, .16); border-radius: 0; box-shadow: inset 0 3px var(--red), inset 0 -3px var(--red); }
+.es { position: relative; display: block; width: 100%; height: 38px; padding: 0; border: none; background: transparent; }
+.ep { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border-right: 2px solid var(--paper); }
+.ep i { position: absolute; left: 4px; top: 6px; z-index: 1; font-style: normal; font-family: Oswald, sans-serif; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); white-space: nowrap; }
+.ep .tb-band { height: 12px; }
+.ed-beats { display: flex; gap: 6px; }
+.ed-beat { flex: 1; min-width: 0; min-height: 52px; padding: 4px 2px; border: 2px solid var(--ink); border-radius: 4px; background: var(--paper); color: var(--ink); display: flex; flex-direction: column; align-items: center; overflow: hidden; }
+.ed-beat small { font-family: 'Courier Prime', monospace; font-size: 11px; opacity: .7; } .ed-beat b { font-size: 13px; white-space: nowrap; }
+.ed-beat.on { background: var(--red); color: #F3E9D2; }
+.ed-roots { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+.ed-k { min-height: 37px; min-width: 40px; padding: 0 7px; border: 1.5px solid var(--ink); border-radius: 4px; background: var(--paper); color: var(--ink); font-family: 'Libre Baskerville', serif; font-weight: 700; font-size: 13px; }
+.ed-k.on { background: var(--ink); color: var(--paper); }
+.ed-q > div { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
+.ed-bass { display: flex; align-items: center; gap: 8px; }
+.ed-bass select { min-height: 40px; min-width: 76px; font: 700 15px 'Libre Baskerville', serif; color: var(--ink); background: var(--paper); border: 1.5px solid var(--ink); border-radius: 4px; }
+.fit { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 10px; border: 2px solid var(--rule); border-radius: 4px; background: var(--paper); color: var(--ink); text-align: left; }
+.fit > span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; } .fit b { font-size: 15px; } .fit small { font-size: 12px; color: var(--ink2); }
+.fit.on { border-color: var(--red); } .fit > i { color: var(--red); font-style: normal; font-weight: 700; }
+.ed-note { margin: 0; padding: 8px 10px; border-left: 4px solid var(--red); font-size: 13px; line-height: 1.5; }
+.editing .tn-tabs, .editing .input-strip { display: none; }
+.editing .tn-title { font-size: 34px; }
+.editing .tn-head { padding-bottom: 10px; border-bottom: 1px solid var(--rule); }
+.editing .tn-side { overflow-y: auto; gap: 8px; padding: 10px 14px 12px; }
+.ed-q { display: flex; gap: 6px; } .ed-q .label { flex: none; width: 34px; padding-top: 11px; } .ed-q > div { margin-top: 0; }
+.ec.cur + *, .eb:has(.cur) .tb-n { z-index: 1; }
+.eb:has(.ec.cur:last-child) .tb-n { color: var(--paper); }

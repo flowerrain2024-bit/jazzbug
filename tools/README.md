@@ -23,6 +23,7 @@ python -I tools/build_licks.py <wjazzd.db> data/licks.json [report.txt]
   tried in priority order over chord events; a resolution chord held up to 2 bars belongs to its
   cadence, longer chords become a static-chord area. Blues is a form: tunes of 12 bars with IV in bar 5,
   and in WJD every 12-bar chorus split into bars 1–4, 5–8, 9–12.
+  `js/structures.js` is the same tagger for the app (charts edited by the user): change both together.
 - `build_tunes.py` — `data/tunes.json`: per tune the sections, the bars (`[chord, beats]` per bar),
   the structure segments on the beat timeline (`start`/`end` in beats from bar 1) and the coverage share.
   Plain repeats are written out. The source drops D.C. / D.S. jumps, so `FORM` rebuilds seven tunes; `loop`

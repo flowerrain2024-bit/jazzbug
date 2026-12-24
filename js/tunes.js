@@ -4,7 +4,7 @@
 // counts as started.
 (function () {
   'use strict';
-  const D = window.JBData;
+  const D = window.JBData, S = window.JBStructures;
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const STAMPS = ['PLAYED', 'CAN PLAY', 'ANY KEY', 'OWN IT'];
@@ -55,7 +55,9 @@
     const k = t.key || 'C';
     return { pc: D.rootOf(k), minor: /min$/.test(k) };
   }
-  const keyName = (pc, minor) => D.spell(pc, minor ? pc + 3 : pc) + (minor ? 'm' : '');
+  const minorKey = (pc) => (D.mod(pc, 12) === 3 ? 1 : pc + 3);      // the major key it is spelled in; E♭ minor stays with flats
+  const segKey = (id, pc) => (id === 'tritone' ? 5 : id === 'ii-V-i' ? minorKey(pc) : pc);          // a tritone sub comes down from a flat: A♭7 to G
+  const keyName = (pc, minor) => D.spell(pc, minor ? minorKey(pc) : pc) + (minor ? 'm' : '');
 
   // which structure segment owns a bar (the one covering most of it)
   function barSegs(t) {
@@ -63,19 +65,21 @@
     return t.bars.map((_, i) => {
       const a = i * bpb, b = a + bpb; let best = -1, ov = 0.01;
       t.structures.forEach((s, k) => { const o = Math.min(b, s.end) - Math.max(a, s.start); if (o > ov) { ov = o; best = k; } });
+      // a structure you picked inside a blues shows on its own bars
+      if (best >= 0 && t.structures[best].id === 'blues') { ov = 0.01; t.structures.forEach((s, k) => { const o = s.mine && s.id !== 'blues' ? Math.min(b, s.end) - Math.max(a, s.start) : 0; if (o > ov) { ov = o; best = k; } }); }
       return best;
     });
   }
   function coverage(t, shift) {
-    const total = t.bars.length * t.beatsPerBar;
-    let got = 0;
-    const st = t.structures.map((s) => { const v = status(s.id, D.mod(D.rootOf(s.key) + shift, 12)); if (v === 2) got += s.end - s.start; return v; });
-    return { share: total ? got / total : 0, st };
+    const total = t.bars.length * t.beatsPerBar, on = new Set();      // half beats, each counted once (a blues lies over other structures)
+    const st = t.structures.map((s) => { const v = status(s.id, D.mod(D.rootOf(s.key) + shift, 12)); if (v === 2) for (let k = Math.round(s.start * 2); k < s.end * 2 - 0.01; k++) on.add(k); return v; });
+    return { share: total ? Math.min(1, on.size / 2 / total) : 0, st };
   }
   // Section letters. The chart source labels its sections in its own way (All the Things You Are comes as
   // "B C D -"), so letters are worked out from the chords: a section that repeats an earlier one, even moved
   // to another key, gets its letter; intro and verse keep theirs.
   function form(t) {
+    if (t.book) return form(t.book);      // your chords do not rename the sections
     if (t._form) return t._form;
     const sig = (s) => {
       const r0 = D.rootOf(t.bars[s.bar][0][0]);
@@ -177,7 +181,7 @@
       <div class="tn-main" id="tnMain">
         <section class="tn-head">
           <div style="min-width: 0">
-            <div class="lk-kicker"><span>${esc(t.style)} · ${t.time} · ${esc(formText(t))} · ${t.bars.length} bars</span></div>
+            <div class="lk-kicker"><span>${esc(t.style)} · ${t.time} · ${esc(formText(t))} · ${t.bars.length} bars</span><b id="mineLab" class="mine-lab" hidden>My version</b></div>
             <h1 class="tn-title">${esc(t.title)}</h1>
             <p class="lk-sub">${esc(t.composer)} · original key ${keyName(orig.pc, orig.minor)} · <b id="covLine"></b></p>
           </div>
@@ -191,6 +195,7 @@
             <div class="row" style="gap: 8px; justify-content: flex-end">
               <span class="tg"><button class="key-btn struct-btn" data-menu="keyMenu" aria-haspopup="true">Key <b id="keyLab"></b> <span class="caret-i">▾</span></button>
                 <span class="tool-menu down key-grid" id="keyMenu"></span></span>
+              <button class="key-btn" id="editBtn" aria-pressed="false">Edit chords</button>
               <button class="key-btn" id="numBtn" aria-pressed="false">I–V numerals</button>
               <a class="key-btn" id="irealBtn" href="#">Open in iReal Pro</a>
             </div>
@@ -205,7 +210,6 @@
         </div>
       </div>
       ${transport({ note: t.style, reset: TEMPO[t.style] || 140, count: 'Chorus' })}`;
-    $('#irealBtn').href = irealUrl(t, orig);
     JBPlayer.load();
     wireTune();
     drawAll();
@@ -247,9 +251,9 @@
   // chords are spelled in their local key: the key centre of the structure they sit in, else the tune's key
   function spellKey(g) {
     const s = g >= 0 ? st.t.structures[g] : null;
-    if (!s) return st.orig.minor ? st.keyPc + 3 : st.keyPc;
+    if (!s) return st.orig.minor ? minorKey(st.keyPc) : st.keyPc;
     const pc = D.mod(D.rootOf(s.key) + st.shift, 12);
-    return s.id === 'ii-V-i' ? pc + 3 : pc;
+    return segKey(s.id, pc);
   }
   function chordText(sym, g) {
     if (st.numerals) return numeral(sym);
@@ -269,7 +273,7 @@
   function irealUrl(t, k) {
     const ir = (sym) => {
       const m = /^([A-G][b#]?)(.*?)(?:\/([A-G][b#]?))?$/.exec(sym); if (!m) return sym;
-      const q = m[2].replace(/^maj7/, '^7').replace(/^maj/, '^').replace(/^m7b5/, 'h7').replace(/^07/, 'o7').replace(/^0/, 'o').replace(/^m/, '-');
+      const q = m[2].replace(/^maj7/, '^7').replace(/^maj/, '^').replace(/^m7b5/, 'h7').replace(/^m\(maj7\)/, '-^7').replace(/^07/, 'o7').replace(/^0/, 'o').replace(/^m/, '-');
       return m[1] + q + (m[3] ? '/' + m[3] : '');
     };
     let prog = 'T' + t.time.replace('/', '');
@@ -288,6 +292,8 @@
     $('#covLine').textContent = Math.round(c.share * 100) + '% covered by your licks in ' + keyName(st.keyPc, st.orig.minor);
     $('#keyLab').textContent = keyName(st.keyPc, st.orig.minor);
     $('#keyMenu').innerHTML = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((pc) => `<button class="menu-item ${pc === st.keyPc ? 'on' : ''}" data-key="${pc}">${keyName(pc, st.orig.minor)}${pc === st.orig.pc ? ' <span class="menu-n">orig</span>' : ''}</button>`).join('');
+    $('#irealBtn').href = irealUrl(st.t, st.orig); $('#mineLab').hidden = !st.t.book;
+    $('#editBtn').hidden = st.view !== 'chart'; $('#editBtn').textContent = st.ed ? 'Done' : 'Edit chords'; $('#editBtn').classList.toggle('on', !!st.ed); $('#editBtn').setAttribute('aria-pressed', !!st.ed);
     $('#numBtn').classList.toggle('on', st.numerals); $('#numBtn').setAttribute('aria-pressed', st.numerals);
     document.querySelectorAll('.tn-tabs [data-view]').forEach((b) => { const on = b.dataset.view === st.view; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     $('.mix-g').hidden = st.view === 'chart';
@@ -579,16 +585,16 @@
 
   // ---------- improvise: 1 the guide-tone line, 2 licks where the changes let them in ----------
   // the tune's chords in the key you play, as [symbol, beat, beats]
-  function tuneChords() {
+  function tuneChords(t) {
     const out = [];
-    st.t.bars.forEach((bar, i) => { let b = i * st.t.beatsPerBar; bar.forEach(([sym, d]) => { out.push([D.transposeChord(sym, st.shift, spellKey(st.segs[i])), b, d]); b += d; }); });
+    (t || st.t).bars.forEach((bar, i) => { let b = i * st.t.beatsPerBar; bar.forEach(([sym, d]) => { out.push([D.transposeChord(sym, st.shift, spellKey(st.segs[i])), b, d]); b += d; }); });
     return out;
   }
   // the same for any tune and key, from the first bar of the form: what the Create page plays over
   function backing(t, keyPc) {
     const o = tuneKey(t), pc = keyPc == null ? o.pc : keyPc, sh = D.mod(pc - o.pc, 12), segs = barSegs(t), bpb = t.beatsPerBar, [F0, F1] = t.loop || [0, t.bars.length], chords = [];
     for (let i = F0; i < F1; i++) {
-      const g = t.structures[segs[i]], sp = g ? D.mod(D.rootOf(g.key) + sh, 12) + (g.id === 'ii-V-i' ? 3 : 0) : pc + (o.minor ? 3 : 0); let b = (i - F0) * bpb;
+      const g = t.structures[segs[i]], sp = g ? segKey(g.id, D.mod(D.rootOf(g.key) + sh, 12)) : pc + (o.minor ? 3 : 0); let b = (i - F0) * bpb;
       t.bars[i].forEach(([sym, d]) => { chords.push([D.transposeChord(sym, sh, sp), b, d]); b += d; });
     }
     return { title: t.title, chords, bpb, L: (F1 - F0) * bpb, keyPc: pc, minor: o.minor, orig: o.pc, style: t.style, feel: EVEN.has(t.style) ? 'EVEN' : 'SWING', tempo: TEMPO[t.style] || 140, marks: t.sections.map((s) => s.bar - F0).filter((b) => b >= 0),
@@ -666,7 +672,7 @@
   function headLine() {
     if (!st.melody || typeof st.melody !== 'object') return null;
     const loop = st.loop; st.loop = null; const m = melodyLine(); st.loop = loop;
-    return m && JBImprov.head(m, impData().chords, formOf(), st.t.beatsPerBar);
+    return m && JBImprov.head(m, st.t.book ? tuneChords(st.t.book) : impData().chords, formOf(), st.t.beatsPerBar);
   }
   // the set list: [{what, who, notes, head, piano}], one entry per time through the form
   function setList() {
@@ -746,6 +752,7 @@
   }
 
   function drawChart() {
+    if (st.ed) { drawEditChart(); return; }
     const t = st.t, c = st.cov;
     let h = '';
     t.sections.forEach((s, si) => {
@@ -767,33 +774,180 @@
     $('#chart').innerHTML = h + (st.view === 'chart' ? '<p class="pk-hint small dim" id="pkHint"></p>' : ''); markPick();
   }
 
+  // ---------- edit mode: your own chords, and a structure from the 14 for any run of chords ----------
+  // st.ed = {e: the edit (see structures.js), ev, segs, undo, sel: [first, last chord], whole, chord: {bar, beat, base}, note}
+  const QUAL = [['Maj', ['maj7', '6', 'maj7#11', '']], ['Min', ['m7', 'm6', 'm9', 'm11', 'm', 'm(maj7)']], ['Dom', ['7', '9', '13', '7sus', '7b9', '7#9', '7#11', '7b13', '7alt']], ['Dim', ['m7b5', '07']]];
+  const qText = (q) => (q === '' ? 'triad' : q === 'm' ? 'm' : D.pretty(q).replace(/^m7♭5/, 'ø7').replace(/^0/, '°'));
+  const split = (sym) => { const m = /^([A-G][b#]?)(.*?)(?:\/([A-G][b#]?))?$/.exec(sym); return { r: D.rootOf(m[1]), q: m[2], b: m[3] ? D.rootOf(m[3]) : null }; };
+  const book = () => st.t.book || st.t;
+  function startEdit() {
+    if (JBPlayer.playing) JBPlayer.stop();
+    st.pick = null; st.sect = null;
+    st.ed = { e: JSON.parse(JSON.stringify(st.t.edit || S.blank())), undo: [], sel: null, whole: false, chord: null, note: '' };
+    $('#tune').classList.add('editing'); $('#tnMain').scrollTop = 0;
+    refreshEdit(); drawAll();
+  }
+  function endEdit(quiet) {
+    if (JBPlayer.playing) JBPlayer.stop();
+    $('#tune').classList.remove('editing'); $('#side').style.maxHeight = '';
+    st.ed = null; st.held = false; st.sel = st.cov.st.findIndex((v) => v < 2); if (st.sel < 0) st.sel = 0;
+    if (!quiet) drawAll();
+  }
+  function refreshEdit() { const t = book(), r = S.build(S.barsOf(t, st.ed.e), t.beatsPerBar, st.ed.e); st.ed.ev = r.ev; st.ed.segs = r.segs; }
+  // the edit goes into the tune everywhere in the app, and into the storage
+  function useEdit() {
+    const o = book(), i = st.data.tunes.indexOf(st.t), t = S.apply(o, JSON.parse(JSON.stringify(st.ed.e)));
+    st.data.tunes[i] = t; st.t = t; st.segs = barSegs(t); st.fit = null; st.fill = null; st.sel = -1;
+    (t === o ? JBStore.del('settings', 'chart:' + o.id) : JBStore.put('settings', 'chart:' + o.id, t.edit)).catch(() => { st.ed.note = 'Could not save on this device.'; drawEditSide(); });
+    save(); refreshEdit(); const top = $('#tnMain').scrollTop; drawAll(); $('#tnMain').scrollTop = top;
+  }
+  const nameIn = (x) => `${D.STRUCTURES[x.id]} · ${keyName(D.mod(D.rootOf(x.key) + st.shift, 12), x.id === 'ii-V-i')}`;
+  function change(fn, keepUndo) {
+    if (JBPlayer.playing) JBPlayer.stop();
+    const ed = st.ed; if (!keepUndo) ed.undo.push(JSON.stringify(ed.e));
+    fn(ed.e);
+    const lost = S.tidy(book(), ed.e);
+    ed.note = lost.map((p) => `Your ${D.STRUCTURES[p.id]} at bar ${Math.floor(p.from / st.t.beatsPerBar + 1e-6) + 1} no longer fits these chords, so Jazzbug chose again.`).join(' ');
+    useEdit();
+  }
+  function writeChord(sym) {
+    const c = st.ed.chord, first = !c.base; if (first) c.base = JSON.stringify(st.ed.e);
+    if (first) st.ed.undo.push(c.base);
+    // always from where this chord started: root, then kind, is one change, and a structure is not lost half way
+    change((e) => { const b = JSON.parse(c.base); Object.assign(e, b); S.setChord(book(), e, c.bar, c.beat, sym); }, true);
+  }
+  const startsOf = (i) => { let p = 0; return st.t.bars[i].map(([s, d]) => { const x = { beat: p, sym: s, d }; p += d; return x; }); };
+  const beatAt = (el, x) => { const r = el.getBoundingClientRect(), bpb = st.t.beatsPerBar; return +el.dataset.i * bpb + Math.max(0, Math.min(0.999, (x - r.left) / r.width)) * bpb; };
+  const hasBlues = () => st.ed.segs.some((s) => s.id === 'blues');
+  // the structure you see at a beat (a blues covers all but your own)
+  const segAt = (b) => { const on = st.ed.segs.filter((s) => s.start <= b + 1e-6 && b + 1e-6 < s.end); return on.find((s) => s.mine && s.id !== 'blues') || on[0]; };
+  const barsOfSel = () => { const { ev, sel } = st.ed, a = ev[sel[0]], z = ev[sel[1]], bpb = st.t.beatsPerBar; return [Math.floor(a.start / bpb + 1e-6), Math.ceil((z.start + z.beats) / bpb - 1e-6) - 1]; };
+
+  function drawEditChart() {
+    const t = st.t, bpb = t.beatsPerBar, bookBars = book().bars;
+    let h = '';
+    t.sections.forEach((s, si) => {
+      const f = form(t)[si];
+      h += `<div class="sec"><div class="sec-l ${f.small ? 'small-l' : ''}">${esc(f.label)}${f.ending ? `<sup>${f.ending}.</sup>` : ''}</div><div class="bars">`;
+      for (let i = s.bar; i < s.bar + s.bars; i++) {
+        const cells = startsOf(i), a = i * bpb, pieces = [];
+        for (let b = 0; b < bpb; b += 0.5) { const g = segAt(a + b), p = pieces[pieces.length - 1]; if (p && p.g === g) p.z = b + 0.5; else pieces.push({ g, a: b, z: b + 0.5 }); }
+        h += `<div class="tb eb ${i === st.bar ? 'now' : ''}" data-i="${i}"><span class="tb-n">${i + 1}</span><div class="ecs">${cells.map((c) => {
+          const g = st.segs[i], text = chordText(c.sym, g), cut = /^([A-G][♭♯]?)(.+)$/.exec(text);
+          return `<button class="ec ${c.d / bpb < 0.3 ? 'thin' : ''} ${JSON.stringify(bookBars[i]) !== JSON.stringify(t.bars[i]) ? 'new' : ''}" style="flex: ${c.d} 1 0" data-bar="${i}" data-beat="${c.beat}" aria-label="Bar ${i + 1}, beat ${Math.floor(c.beat) + 1}: ${esc(text)}">${cut && !st.numerals ? `<b>${cut[1]}</b><span>${esc(cut[2])}</span>` : `<b>${esc(text)}</b>`}</button>`;
+        }).join('')}</div><button class="es" data-strip="${i}" aria-label="Structure in bar ${i + 1}: ${pieces.map((p) => (p.g ? esc(D.STRUCTURES[p.g.id]) : 'none')).join(', ')}">${pieces.map((p) => (p.g ? `<span class="ep" style="left:${p.a / bpb * 100}%;width:${(p.z - p.a) / bpb * 100}%;--c:${st.famColor(p.g.id)}">${Math.abs(p.g.start - a - p.a) < 1e-6 || (p.g.id !== 'blues' && p.a > 0) ? `<i>${esc(D.STRUCTURES[p.g.id])}</i>` : ''}<span class="tb-band ${CLS[st.cov.st[t.structures.findIndex((x) => x.id === p.g.id && x.start === p.g.start)]] || 'n'}"></span></span>` : '')).join('')}</button></div>`;
+      }
+      h += '</div></div>';
+    });
+    $('#chart').innerHTML = h; markEdit();
+  }
+  function markEdit() {
+    const c = $('#chart'), { sel, ev, chord } = st.ed, bpb = st.t.beatsPerBar; if (!c) return;
+    const a = sel ? ev[sel[0]].start : 0, z = sel ? ev[sel[1]].start + ev[sel[1]].beats : 0; let first = null, last = null;
+    c.querySelectorAll('.ec').forEach((x) => {
+      const b = +x.dataset.bar * bpb + +x.dataset.beat, on = !!sel && b >= a - 1e-6 && b < z - 1e-6; if (on) { first = first || x; last = x; }
+      x.classList.toggle('es-on', on); x.classList.toggle('cur', !!chord && chord.bar === +x.dataset.bar && Math.abs(chord.beat - x.dataset.beat) < 1e-6);
+    });
+    if (!first) { c.querySelectorAll('.pk-h').forEach((x) => x.remove()); return; }
+    const o = c.getBoundingClientRect(); handle(c, o, 'a', first); handle(c, o, 'z', last);
+  }
+  function drawEditSide() {
+    const ed = st.ed, side = $('#side'); if (!ed || !side) return;
+    side.style.maxHeight = $('#tnMain').clientHeight - 6 + 'px';
+    const foot = `${ed.note ? `<p class="ed-note" role="status">${esc(ed.note)}</p>` : ''}<div class="side-blk row" style="gap: 8px"><button class="key-btn small" data-ed="undo" ${ed.undo.length ? '' : 'disabled'}>↶ Undo</button><button class="key-btn small" data-ed="restore" ${S.empty(ed.e) ? 'disabled' : ''}>Restore original</button></div>`;
+    if (ed.chord) { side.innerHTML = chordPanel() + foot; return; }
+    if (ed.sel) { side.innerHTML = fitPanel() + foot; return; }
+    side.innerHTML = `<div class="label">Edit chords</div>
+      <p class="small" style="margin: 0; line-height: 1.6"><b>Change a chord:</b> tap it.</p>
+      <p class="small" style="margin: 0; line-height: 1.6"><b>Change a structure:</b> tap its band, or hold a chord and drag over the chords you want. The structures that fit them appear here.</p>
+      <p class="small dim" style="margin: 0; line-height: 1.6">Saved as you go, as your own version of this tune. The Melody page keeps the original chords.</p>${foot}`;
+  }
+  function chordPanel() {
+    const c = st.ed.chord, bpb = st.t.beatsPerBar, cells = startsOf(c.bar), key = spellKey(st.segs[c.bar]), cur = cells.find((x) => Math.abs(x.beat - c.beat) < 1e-6), show = (s) => D.transposeChord(s, st.shift, key).replace(/m7♭5/, 'ø7').replace(/^([A-G][♭♯]?)0/, '$1°');
+    const beats = bpb === 5 ? [0, 2.5] : Array.from({ length: bpb }, (_, i) => i), x = cur && split(cur.sym), spell = (pc) => D.spell(pc + st.shift, key);
+    const order = Array.from({ length: 12 }, (_, i) => D.mod(i - st.shift, 12));
+    return `<div class="label">Bar ${c.bar + 1}</div>
+      <div class="ed-beats" role="group" aria-label="Beat">${beats.map((b, i) => { const at = cells.find((y) => Math.abs(y.beat - b) < 1e-6); return `<button class="ed-beat ${Math.abs(b - c.beat) < 1e-6 ? 'on' : ''}" data-edbeat="${b}" aria-label="Beat ${Math.floor(b) + 1}${at ? ': ' + esc(show(at.sym)) : ', empty'}"><small>${bpb === 5 ? ['1', '3½'][i] : b + 1}</small><b>${at ? esc(show(at.sym)) : '+'}</b></button>`; }).join('')}</div>
+      <div class="ed-roots" role="group" aria-label="Root">${order.map((pc) => `<button class="ed-k ${x && x.r === pc ? 'on' : ''}" data-edroot="${pc}">${spell(pc)}</button>`).join('')}</div>
+      ${QUAL.map(([n, l], gi) => { const extra = x && !QUAL.some((g) => g[1].includes(x.q)) && ['maj', 'min', 'dom', 'hd'].indexOf({ sus: 'dom', dim: 'hd' }[D.quality(cur.sym)] || D.quality(cur.sym)) === gi ? [x.q] : []; return `<div class="ed-q"><span class="label">${n}</span><div>${l.concat(extra).map((q) => `<button class="ed-k ${x && x.q === q ? 'on' : ''}" data-edq="${esc(q)}">${esc(qText(q))}</button>`).join('')}</div></div>`; }).join('')}
+      <div class="row" style="gap: 8px; justify-content: space-between"><label class="label ed-bass">Bass <select id="edBass" ${x ? '' : 'disabled'}><option value="">root</option>${order.map((pc) => `<option value="${pc}" ${x && x.b === pc ? 'selected' : ''}>${spell(pc)}</option>`).join('')}</select></label>
+      <button class="key-btn small" data-ed="nochord" ${cur && cells.length > 1 ? '' : 'disabled'}>Remove chord</button></div>`;
+  }
+  function fitPanel() {
+    const ed = st.ed, { ev, segs, sel: [i, j] } = ed, bars = st.t.bars.length, bpb = st.t.beatsPerBar, [a, b] = barsOfSel(), chordsOf = (x, y) => ev.slice(x, y + 1).map((e) => chordText(e.sym, st.segs[Math.floor(e.start / bpb + 1e-6)])).map(esc).join(' · ');
+    const cur = curSeg(), list = S.fits(ev, i, j, bars, bpb), free = !ed.e.picks.concat(ed.e.gaps).some((p) => p.id === 'blues' || p.kind === 'blues' ? i === 0 && j === ev.length - 1 : S.at(ev, p.from) <= j && S.at(ev, p.last) >= i);
+    const c = JSON.parse(JSON.stringify(ed.e)); S.auto(c, ev, i, j);
+    const own = S.build(st.t.bars, bpb, c).segs, there = own.filter((s) => s.i <= j && s.j >= i), blues = there.find((s) => s.id === 'blues'), says = [...new Set((blues ? [blues] : there).map(nameIn))];
+    const row = (attr, on, color, title, sub) => `<button class="fit ${on ? 'on' : ''}" ${attr} aria-pressed="${on}"><span class="sw" style="background:${color}"></span><span><b>${title}</b><small>${sub}</small></span>${on ? '<i>✓</i>' : ''}</button>`;
+    const nearby = list.length ? [] : S.near(ev, i, j, bars, bpb);
+    return `<div class="label">Selected · ${a === b ? 'bar ' + (a + 1) : `bars ${a + 1}–${b + 1}`}</div>
+      <div class="side-ch" style="margin: 0">${j - i > 7 ? `${j - i + 1} chords` : chordsOf(i, j)}</div>
+      <div class="label">Structures that fit</div>
+      ${row('data-ed="auto"', free, 'transparent', 'Auto', 'Jazzbug’s choice: ' + (says.length > 3 ? says.slice(0, 3).map(esc).join(', ') + ' …' : says.map(esc).join(', ') || 'none'))}
+      ${list.map((f) => row(`data-bind="${f.id}"`, !!cur && cur.id === f.id && !!cur.mine, st.famColor(f.id), esc(D.STRUCTURES[f.id]), `${keyName(D.mod(D.rootOf(f.key) + st.shift, 12), f.id === 'ii-V-i')} · ${esc(f.variant)} · ${(byStruct[f.id] || []).length} licks`)).join('')}
+      ${list.length ? '' : `<p class="small" style="margin: 0">No matching structure for exactly these chords.${nearby.length ? ' Close by:' : ''}</p>${nearby.map(([x, y]) => `<button class="road" data-near="${x},${y}"><b>${chordsOf(x, y)}</b><span>${esc(D.STRUCTURES[S.fits(ev, x, y, bars, bpb)[0].id])}</span></button>`).join('')}`}
+      ${cur ? `<button class="key-btn small" data-ed="remove" style="justify-content: center">Remove ${esc(D.STRUCTURES[cur.id])}</button>` : ''}`;
+  }
+  // the visible structure that is exactly the chords in the frame
+  function curSeg() { const { segs, sel } = st.ed, bl = hasBlues(); return segs.find((s) => s.i === sel[0] && s.j === sel[1] && (!bl || s.mine || s.id === 'blues')); }
+  // true when the click was for the edit mode
+  function editClick(e) {
+    const ed = st.ed, t = e.target.closest('button'), sym = () => { const c = startsOf(ed.chord.bar), here = c.find((x) => Math.abs(x.beat - ed.chord.beat) < 1e-6); return (here || c.filter((x) => x.beat < ed.chord.beat).pop()).sym; };
+    const NATS = (x) => NAT[x.r] + x.q + (x.b != null && x.b !== x.r ? '/' + NAT[x.b] : '');
+    if (!t) { if (e.target.closest('#chart') && !e.target.closest('.pk-h')) { ed.sel = null; ed.chord = null; markEdit(); drawEditSide(); return true; } return false; }
+    const d = t.dataset;
+    if (t.classList.contains('ec')) { ed.sel = null; ed.note = ''; ed.chord = { bar: +d.bar, beat: +d.beat }; markEdit(); drawEditSide(); return true; }
+    if (d.strip) {
+      const b = e.detail ? beatAt(t.closest('.tb'), e.clientX) : +d.strip * st.t.beatsPerBar, s = segAt(b), k = S.at(ed.ev, b); if (!s && k < 0) return true;
+      ed.chord = null; ed.note = ''; ed.sel = s ? [s.i, s.j] : [k, k]; ed.whole = !!s && s.id === 'blues'; markEdit(); drawEditSide(); return true;
+    }
+    if (d.edbeat) { ed.chord = { bar: ed.chord.bar, beat: +d.edbeat }; markEdit(); drawEditSide(); return true; }
+    if (d.edroot) { const x = split(sym()); if (x.b === x.r) x.b = null; x.r = +d.edroot; writeChord(NATS(x)); return true; }
+    if (d.edq != null) { const x = split(sym()); x.q = d.edq; writeChord(NATS(x)); return true; }
+    if (d.bind) { const [i, j] = ed.sel; change((x) => S.bind(x, ed.ev, i, j, d.bind)); return true; }
+    if (d.near) { ed.sel = d.near.split(',').map(Number); ed.whole = false; markEdit(); drawEditSide(); return true; }
+    if (d.ed === 'nochord') { writeChord(null); ed.chord = { bar: ed.chord.bar, beat: 0 }; markEdit(); drawEditSide(); return true; }
+    if (d.ed === 'auto') { const [i, j] = ed.sel; change((x) => S.auto(x, ed.ev, i, j)); return true; }
+    if (d.ed === 'remove') { const s = curSeg(); change((x) => { if (s.mine && s.id !== 'blues' && hasBlues()) S.auto(x, ed.ev, s.i, s.j); else S.remove(x, ed.ev, s); }); return true; }
+    if (d.ed === 'undo' || d.ed === 'restore') {
+      if (JBPlayer.playing) JBPlayer.stop();
+      if (d.ed === 'restore') { ed.undo.push(JSON.stringify(ed.e)); ed.e = S.blank(); ed.note = 'The original chords are back. Undo brings your version back.'; } else { ed.e = JSON.parse(ed.undo.pop()); ed.note = ''; }
+      ed.sel = null; if (ed.chord) ed.chord = { bar: ed.chord.bar, beat: 0 }; useEdit(); return true;
+    }
+    return false;
+  }
+
   // ---------- hold a bar to pick the bars that loop: drag on, or pull the handles ----------
-  const picked = () => (st.view === 'chart' ? st.pick : null);
+  // (in edit mode the frame holds chords, not bars, and play loops the bars they are in)
+  const picked = () => (st.view !== 'chart' ? null : st.ed ? (st.ed.sel && !st.ed.whole ? barsOfSel() : null) : st.pick);
   function markPick() {
+    if (st.ed) { markEdit(); return; }
     const c = $('#chart'), p = picked(); if (!c) return;
     c.querySelectorAll('.tb').forEach((b) => { const i = +b.dataset.i; b.classList.toggle('pk', !!p && i >= p[0] && i <= p[1]); b.classList.toggle('pk-a', !!p && i === p[0]); b.classList.toggle('pk-z', !!p && i === p[1]); });
     const hint = $('#pkHint'); if (hint) hint.textContent = p ? `Play loops ${p[0] === p[1] ? 'bar ' + (p[0] + 1) : `bars ${p[0] + 1}–${p[1] + 1}`}. Tap outside the frame for the whole tune.` : 'Hold a bar to pick the bars you want to loop.';
     if (!p) { c.querySelectorAll('.pk-h').forEach((x) => x.remove()); return; }
     const o = c.getBoundingClientRect();
-    [['a', p[0]], ['z', p[1]]].forEach(([k, i]) => {
-      const b = c.querySelector(`.tb[data-i="${i}"]`); if (!b) return;
+    [['a', p[0]], ['z', p[1]]].forEach(([k, i]) => handle(c, o, k, c.querySelector(`.tb[data-i="${i}"]`)));
+  }
+  function handle(c, o, k, b) {
+      if (!b) return;
       const r = b.getBoundingClientRect(), h = c.querySelector(`.pk-h[data-h="${k}"]`) || c.appendChild(document.createElement('span'));   // moved, never remade: a finger may be on it
       h.className = 'pk-h'; h.dataset.h = k; h.style.left = (k === 'a' ? r.left : r.right) - o.left + 'px'; h.style.top = (r.top + r.bottom) / 2 - o.top + 'px';
-    });
   }
   function wirePick(root) {
     let hold = 0, x0 = 0, y0 = 0, anchor = -1, before = null;
-    const barAt = (x, y) => { const e = document.elementsFromPoint(x, y).find((k) => k.classList.contains('tb')); return e ? +e.dataset.i : -1; };
+    const barAt = (x, y) => { const e = document.elementsFromPoint(x, y).find((k) => k.classList.contains('tb')); return !e ? -1 : st.ed ? S.at(st.ed.ev, beatAt(e, x)) : +e.dataset.i; };
+    const now = () => (st.ed ? st.ed.sel : st.pick), set = (p) => { if (st.ed) { st.ed.sel = p; st.ed.chord = null; st.ed.whole = false; } else st.pick = p; markPick(); };
     const drop = () => { clearTimeout(hold); hold = 0; };
-    const begin = (i) => { anchor = i; before = st.pick ? st.pick.join() : ''; };
+    const begin = (i) => { anchor = i; before = now() ? now().join() : ''; };
     root.addEventListener('pointerdown', (e) => {
       if (!st || !e.isPrimary || e.button) return; st.held = false; drop(); anchor = -1;
       if (st.view !== 'chart') return;
       const h = e.target.closest('.pk-h'), tb = e.target.closest('.tb');
-      if (h) { begin(h.dataset.h === 'a' ? st.pick[1] : st.pick[0]); st.held = true; e.preventDefault(); return; }
+      if (h && now()) { begin(h.dataset.h === 'a' ? now()[1] : now()[0]); st.held = true; e.preventDefault(); return; }
       if (!tb) return;
-      x0 = e.clientX; y0 = e.clientY; const i = +tb.dataset.i;
-      hold = setTimeout(() => { hold = 0; if (!st) return; begin(i); st.held = true; st.pick = [i, i]; markPick(); }, 450);
+      x0 = e.clientX; y0 = e.clientY; const i = barAt(x0, y0); if (i < 0) return;
+      hold = setTimeout(() => { hold = 0; if (!st) return; begin(i); st.held = true; set([i, i]); }, 450);
     });
     // (on window: the finger may leave the chart while it drags)
     const move = (e) => {
@@ -801,13 +955,14 @@
       if (hold && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) drop();
       if (anchor < 0) return;
       const i = barAt(e.clientX, e.clientY); if (i < 0) return;
-      const p = [Math.min(anchor, i), Math.max(anchor, i)]; if (!st.pick || p[0] !== st.pick[0] || p[1] !== st.pick[1]) { st.pick = p; markPick(); }
+      const p = [Math.min(anchor, i), Math.max(anchor, i)]; const q = now(); if (!q || p[0] !== q[0] || p[1] !== q[1]) set(p);
     };
     const up = () => {
       drop(); if (!st || anchor < 0) return; anchor = -1;
-      if (JBPlayer.active && (st.pick ? st.pick.join() : '') !== before) play(true);
+      if (st.ed) drawEditSide();
+      if (JBPlayer.active && (now() ? now().join() : '') !== before) play(true);
     };
-    const lost = () => up(), size = () => { if (st && st.pick) markPick(); };
+    const lost = () => up(), size = () => { if (st && now()) markPick(); };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', lost); window.addEventListener('resize', size);
     // once a bar is held, the finger draws the frame and does not scroll the page
     root.addEventListener('touchmove', (e) => { if (anchor >= 0 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -844,6 +999,7 @@
       ${whole.length || parts.length ? '' : '<p class="small dim" style="margin: 0">No other tune in the book takes this road.</p>'}`;
   }
   function drawSide() {
+    if (st.ed) { drawEditSide(); return; }
     if (st.sect != null) { drawSection(); return; }
     const t = st.t, side = $('#side');
     const seg = t.structures[st.sel];
@@ -957,14 +1113,16 @@
     wirePick(root);
     root.addEventListener('click', (e) => {
       if (st.held) { st.held = false; if (e.target.closest('#chart')) return; }   // the end of a hold is not a tap
-      if (picked() && e.target.closest('#tnMain') && !e.target.closest('.tb.pk, .tn-head, .tn-tabs, #side')) { clearPick(); return; }
+      if (st.ed && editClick(e)) return;
+      if (!st.ed && picked() && e.target.closest('#tnMain') && !e.target.closest('.tb.pk, .tn-head, .tn-tabs, #side')) { clearPick(); return; }
       const hitBar = e.target.closest('.bar-hit');
       if (hitBar) { tapBar(+hitBar.dataset.bar); return; }
       const t = e.target.closest('button, a');
       const menuWas = t && t.dataset.menu ? $('#' + t.dataset.menu).classList.contains('open') : false;
       root.querySelectorAll('.tool-menu.open').forEach((m) => m.classList.remove('open'));
       if (!t) return;
-      if (t.dataset.view) { if (t.dataset.view !== st.view) { if (JBPlayer.playing) JBPlayer.stop(); st.view = t.dataset.view; st.loop = null; st.sect = null; st.secI = null; save(); drawAll(); } return; }
+      if (t.id === 'editBtn') { if (st.ed) endEdit(); else startEdit(); return; }
+      if (t.dataset.view) { if (t.dataset.view !== st.view) { if (JBPlayer.playing) JBPlayer.stop(); if (st.ed) endEdit(true); st.view = t.dataset.view; st.loop = null; st.sect = null; st.secI = null; save(); drawAll(); } return; }
       if (t.dataset.solo) { if (JBPlayer.playing) JBPlayer.stop(); st.soloI = +t.dataset.solo; st.soloTempo = null; st.loop = null; save(); $('#tnMain').scrollTop = 0; drawAll(); return; }
       if (t.dataset.step || t.dataset.mine || t.dataset.swap || t.dataset.reroll || t.dataset.rejoin || t.dataset.sect) {
         const was = JBPlayer.active, top = $('#tnMain').scrollTop; if (JBPlayer.playing) JBPlayer.stop();
@@ -1006,7 +1164,10 @@
       if (e.target.id === 'inGain') { JBInput.setGain(+e.target.value); $('#inGainV').textContent = '×' + (+e.target.value).toFixed(1); JBStore.put('settings', 'inGain2', JBInput.gain).catch(() => {}); return; }
       if (e.target.dataset.vol) { JBPlayer.setVol(e.target.dataset.vol, +e.target.value); JBStore.put('settings', 'mix2', JBPlayer.vol).catch(() => {}); }
     });
-    root.addEventListener('change', (e) => { if (e.target.id === 'tempoR') setTempo(+e.target.value); });
+    root.addEventListener('change', (e) => {
+      if (e.target.id === 'tempoR') setTempo(+e.target.value);
+      if (e.target.id === 'edBass' && st.ed && st.ed.chord) { const c = st.ed.chord, h = startsOf(c.bar).find((x) => Math.abs(x.beat - c.beat) < 1e-6); if (h) { const x = split(h.sym), b = e.target.value; writeChord(NAT[x.r] + x.q + (b !== '' && +b !== x.r ? '/' + NAT[+b] : '')); } }
+    });
   }
 
   function leave() {

@@ -187,7 +187,16 @@
       });
       return licksP;
     },
-    tunes() { if (!tunesP) tunesP = getJSON('data/tunes.json'); return tunesP; },
+    // the charts, with your own versions in place of the originals (each keeps its original as .book)
+    tunes() {
+      if (!tunesP) tunesP = Promise.all([getJSON('data/tunes.json'), JBStore.entries('settings').catch(() => [])]).then(([d, rows]) => {
+        const mine = new Map(rows.filter(([k]) => /^chart:/.test(k)).map(([k, v]) => [k.slice(6), v]));
+        d.tunes = d.tunes.map((t) => { try { return mine.has(t.id) ? JBStructures.apply(t, mine.get(t.id)) : t; } catch (e) { return t; } });
+        return d;
+      }).catch((e) => { tunesP = null; throw e; });
+      return tunesP;
+    },
+    tunesChanged() { tunesP = null; },
     FAMILIES, STRUCTURES, STRUCT_ORDER, INSTR, LEVEL_DOTS, FLAT, SHARP, CT, GUIDE,
     rootOf, quality, symbol, spell, transposeChord, degree, finger, shape, view, devices, title, mod,
     pretty: (s) => String(s).replace(/b(\d)/g, '♭$1').replace(/#(\d)/g, '♯$1')

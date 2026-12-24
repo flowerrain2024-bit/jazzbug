@@ -2,7 +2,7 @@
 // Each test writes a one-line result into `results`; "Copy report" collects them for Claude.
 (function () {
   'use strict';
-  const BUILD = '1.1.0'; // keep in step with sw.js VERSION
+  const BUILD = '1.2.0'; // keep in step with sw.js VERSION
   const results = {};
   let ctx = null;            // shared AudioContext (created on first tap — iOS rule)
   let stopFns = [];          // cleanup when leaving the page
@@ -445,7 +445,7 @@
   async function restore(file) {
     try {
       const data = JSON.parse(await file.text());
-      const r = await JBStore.restoreBackup(data); JBData.ownChanged();
+      const r = await JBStore.restoreBackup(data); JBData.ownChanged(); JBData.tunesChanged();
       say('data', 'Restored ' + r.progress + ' progress marks from ' + file.name + '.'); setStamp('data', 'ok', 'RESTORED'); record('data-restore', 'restore ok (' + r.progress + ' marks)', 'ok');
     } catch (e) { say('data', 'Could not restore: ' + e.message); record('data-restore', 'restore failed: ' + e.message, 'bad'); }
   }
