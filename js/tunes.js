@@ -264,7 +264,7 @@
     else if (q === 'dim') { n = n.toLowerCase(); rest = '°' + rest.replace(/^0|^dim/, ''); }
     return n + rest;
   }
-  const ascii = (sym) => { const m = /^([A-G][b#]?)(.*?)(?:\/([A-G][b#]?))?$/.exec(sym); return m ? NAT[D.mod(D.rootOf(m[1]) + st.shift, 12)] + m[2] : sym; };
+  const ascii = (sym) => { const m = /^([A-G][b#]?)(.*?)(?:\/([A-G][b#]?))?$/.exec(sym); return m ? NAT[D.mod(D.rootOf(m[1]) + st.shift, 12)] + m[2] + (m[3] ? '/' + NAT[D.mod(D.rootOf(m[3]) + st.shift, 12)] : '') : sym; };
 
   function irealUrl(t, k) {
     const ir = (sym) => {
@@ -378,6 +378,7 @@
       add_classes: true, staffwidth: Math.max(480, w - 24), scale: 1, paddingleft: 0, paddingright: 0, paddingtop: 4, selectionColor: 'currentColor',
       clickListener: (abcElem, tuneNo, classes) => { const mm = /abcjs-mm(\d+)/.exec(classes || ''); if (mm) tapBar(+mm[1]); }
     });
+    spreadChords(el);
     st.noteEls = [...el.querySelectorAll('.abcjs-note.abcjs-v0')];
     st.noteK = -1;
     markLoop();
@@ -387,6 +388,26 @@
         The guitar track plays the head with the trio, in the key you pick, with the repeats and endings as written. Turn it off to play it yourself.</div>
       <div class="side-blk small" style="line-height: 1.55"><div class="label">Source</div>${esc(m.title)} · ${esc(m.composer)}${year ? ' · © ' + year[0] : ''}<br>Lead sheet from openbook (${esc(m.version)} version), in your private bundle, on this device only.${m.checked ? `<br>Checked against ${esc(m.checked)}.` : ''}</div>`;
     syncTransport();
+  }
+  // chord symbols that run into each other: move the later one right, or both left at the end of a line
+  function spreadChords(el) {
+    const GAP = 5, svg = el.querySelector('svg'), rows = new Map();
+    if (!svg) return;
+    const right = svg.getBoundingClientRect().width - 1;
+    el.querySelectorAll('.abcjs-chord').forEach((t) => {
+      const line = (/abcjs-l(\d+)/.exec(t.getAttribute('class')) || [])[1], b = t.getBBox(), k = line + ':' + Math.round(b.y);
+      if (!rows.has(k)) rows.set(k, []);
+      rows.get(k).push({ t, x: b.x, x0: b.x, w: b.width });
+    });
+    rows.forEach((r) => {
+      r.sort((a, b) => a.x - b.x);
+      for (let i = 1; i < r.length; i++) r[i].x = Math.max(r[i].x, r[i - 1].x + r[i - 1].w + GAP);
+      for (let i = r.length - 1, lim = right; i >= 0; i--) { r[i].x = Math.min(r[i].x, lim - r[i].w); lim = r[i].x - GAP; }
+      r.forEach((c) => {
+        if (Math.abs(c.x - c.x0) < 0.5) return;
+        [c.t, ...c.t.querySelectorAll('tspan')].forEach((n) => n.setAttribute('x', +n.getAttribute('x') + c.x - c.x0));
+      });
+    });
   }
   // tap a bar to loop it, tap another to loop the bars between, tap inside the loop to clear it
   function tapBar(bar) {

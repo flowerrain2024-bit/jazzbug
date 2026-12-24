@@ -104,10 +104,9 @@
     if (sym === 'NC') return null;
     const m = /^([A-G])([b#]*)(.*?)(?:\/([A-G][b#]*))?$/.exec(sym);
     if (!m) return sym;
-    const n = moveNote({ l: LET.indexOf(m[1]), a: (m[2].match(/#/g) || []).length - (m[2].match(/b/g) || []).length, o: 4 }, steps, semis);
-    const pc = mod(SEMI[n.l] + n.a, 12);
+    const pcOf = (L, acc) => { const n = moveNote({ l: LET.indexOf(L), a: (acc.match(/#/g) || []).length - (acc.match(/b/g) || []).length, o: 4 }, steps, semis); return mod(SEMI[n.l] + n.a, 12); };
     const NAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
-    return NAT[pc] + m[3].replace(/^o7?$/, (x) => (x === 'o7' ? 'o7' : 'o'));
+    return NAT[pcOf(m[1], m[2])] + m[3].replace(/^o7?$/, (x) => (x === 'o7' ? 'o7' : 'o')) + (m[4] ? '/' + NAT[pcOf(m[4][0], m[4].slice(1))] : '');
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -166,7 +165,7 @@
     let out = '';
     const noteMap = [];          // rendered note -> item index
     let accState = sig.slice();  // per letter (ignoring octave is not standard; track letter+octave below)
-    let accBar = new Map();
+    let accBar = new Map(), accTied = new Map();
     let pos = 0;
     let barIdx = 0;
     let beamOpen = false;
@@ -208,7 +207,7 @@
       if (parts.has(r6(p))) f += `[P:${parts.get(r6(p))}]`;
       return f;
     };
-    const newBar = () => { accBar = new Map(); };
+    const newBar = () => { accBar = new Map(); accTied = new Map(); };
 
     // beaming: break the beam at each beat; in 4/4 and 2/2 four plain eighths from beat 1 or 3 share one beam
     const beatLen = compound ? 1.5 : (td === 2 ? 1 : 4 / td);
@@ -270,7 +269,12 @@
       let acc = '';
       // a tied-over note shows no accidental and leaves the bar's accidentals alone (standard engraving);
       // the pitch it sounds is taken from the bundle, not from abcjs
-      if (!it.tied && want !== have) { acc = ACC[want]; accBar.set(key, want); }
+      // the next note on that line then gets its accidental even where the key already says it, as a reminder
+      if (it.tied) { if (want !== have) accTied.set(key, want); }
+      else {
+        if (want !== have || (accTied.has(key) && accTied.get(key) !== want)) { acc = ACC[want]; accBar.set(key, want); }
+        accTied.delete(key);
+      }
       if (it.sh === 'x') s += '!style=x!';
       if (it.sh === 'slash') s += '!style=rhythm!';
       s += acc + abcPitch(n.l, n.o) + len16(q);

@@ -180,6 +180,8 @@
 
   // ---------- harmony ----------
   const SCALE = { maj: [0, 2, 4, 5, 7, 9, 11], min: [0, 2, 3, 5, 7, 9, 10], dom: [0, 2, 4, 5, 7, 9, 10], sus: [0, 2, 5, 7, 9, 10], hd: [0, 1, 3, 5, 6, 8, 10], dim: [0, 2, 3, 5, 6, 8, 9, 11] };
+  // the note the bass plays: the one after the slash (F7/Eb), else the root
+  const bassOf = (sym) => { const m = /\/([A-G][b#♭♯]?)$/.exec(sym); return D().rootOf(m ? m[1] : sym); };
   // rootless voicings, A and B forms (intervals above the root)
   function forms(sym) {
     const q = D().quality(sym), x = sym.replace(/♭/g, 'b').replace(/♯/g, '#').replace(/^[A-G][b#]?/, '');
@@ -276,13 +278,15 @@
     const B = (b, m, vel, d) => { ev.push({ b: at(b), k: 'b', m, v: vel, d }); st.bass = m; };
     if (bassMode === 'walk') {
       for (let x = startB; x < endB; x++) {
-        const c = chordAt(chords, x), q = D().quality(c[0]), r0 = D().rootOf(c[0]);
+        const c = chordAt(chords, x), q = D().quality(c[0]), r0 = D().rootOf(c[0]), b0 = bassOf(c[0]), slash = b0 !== r0;
         const nx = x + 1 < endB ? chordAt(chords, x + 1) : chords[0];
-        const nr = D().rootOf(nx[0]);
+        const nr = bassOf(nx[0]);
         const first = Math.abs(x - c[1]) < 1e-6 || x === startB;
         const beforeChange = nx !== c || x + 1 >= endB;
         let m;
-        if (first) m = inRange(r0 + ((x - startB) % bpb !== 0 && r() < 0.1 ? (q === 'min' || q === 'hd' || q === 'dim' ? 3 : 4) : 0), st.bass);
+        if (first) m = inRange(b0 + ((x - startB) % bpb !== 0 && r() < 0.1 && !slash ? (q === 'min' || q === 'hd' || q === 'dim' ? 3 : 4) : 0), st.bass);
+        // a slash chord keeps its bass note: on the strong beats, and as a pedal when the next chord has it too
+        else if (slash && ((x - c[1]) % 2 === 0 || nr === b0)) m = inRange(b0, st.bass);
         else if (beforeChange) {
           const target = inRange(nr, st.bass);
           const ch = r();
@@ -306,30 +310,30 @@
       bars.forEach((bar) => {
         const halves = bpb === 3 ? [0] : [0, 2];
         halves.forEach((h) => {
-          const b = bar + h, c = chordAt(chords, b), r0 = D().rootOf(c[0]);
-          // the root when a chord starts here, else its fifth
-          const m = h === 0 || Math.abs(c[1] - b) < 1e-6 ? inRange(r0, st.bass) : inRange(r0 + 7, st.bass);
+          const b = bar + h, c = chordAt(chords, b), r0 = bassOf(c[0]), slash = r0 !== D().rootOf(c[0]);
+          // the root when a chord starts here, else its fifth; a slash chord keeps its bass note
+          const m = h === 0 || slash || Math.abs(c[1] - b) < 1e-6 ? inRange(r0, st.bass) : inRange(r0 + 7, st.bass);
           B(b, m, 0.6 + r() * 0.15, (bpb === 3 ? 2.8 : 1.9));
         });
         // a pickup into the next bar
         const nb = bar + bpb, nc = chordAt(chords, nb < endB ? nb : startB);
-        if (r() < (style === 'ballad' ? 0.35 : 0.25)) { const tm = inRange(D().rootOf(nc[0]), st.bass); B(bar + bpb - 1, tm + (r() < 0.5 ? 1 : -1), 0.5, 0.9); }
+        if (r() < (style === 'ballad' ? 0.35 : 0.25)) { const tm = inRange(bassOf(nc[0]), st.bass); B(bar + bpb - 1, tm + (r() < 0.5 ? 1 : -1), 0.5, 0.9); }
       });
     } else if (bassMode === 'bossa' || bassMode === 'even') {
       bars.forEach((bar) => {
         const halves = bpb === 4 ? [0, 2] : [0];
         halves.forEach((h) => {
-          const c = chordAt(chords, bar + h), r0 = inRange(D().rootOf(c[0]), st.bass), five = r0 + 7 > 52 ? r0 - 5 : r0 + 7;
+          const c = chordAt(chords, bar + h), r0 = inRange(bassOf(c[0]), st.bass), five = bassOf(c[0]) !== D().rootOf(c[0]) ? r0 : r0 + 7 > 52 ? r0 - 5 : r0 + 7;
           if (bassMode === 'bossa') { B(bar + h, h === 0 ? r0 : five, 0.62, 1.4); B(bar + h + 1.5, h === 0 ? five : r0, 0.5, 0.45); }
           else { B(bar + h, r0, 0.62, 1.4); B(bar + h + 1.5, h === 0 ? r0 : five, 0.5, 0.45); }
         });
       });
     } else if (bassMode === 'tumbao') {
       bars.forEach((bar) => {
-        const c = chordAt(chords, bar + 1.5), r0 = inRange(D().rootOf(c[0]), st.bass), five = r0 + 7 > 52 ? r0 - 5 : r0 + 7;
+        const c = chordAt(chords, bar + 1.5), r0 = inRange(bassOf(c[0]), st.bass), five = bassOf(c[0]) !== D().rootOf(c[0]) ? r0 : r0 + 7 > 52 ? r0 - 5 : r0 + 7;
         const nb = bar + bpb < endB ? bar + bpb : startB, nc = chordAt(chords, nb);
         B(bar + 1.5, five, 0.6, 1.4);
-        B(bar + 3, inRange(D().rootOf(nc[0]), st.bass), 0.66, 1.4);
+        B(bar + 3, inRange(bassOf(nc[0]), st.bass), 0.66, 1.4);
       });
     }
 
@@ -595,7 +599,7 @@
       const sym = opts.ending || chords[0][0];
       const r0 = D().rootOf(sym);
       fire({ k: 'p', v: voiceLead(sym, null).concat([60 + r0 > 66 ? 48 + r0 : 60 + r0]), vel: 0.5, d: 3 / spb * 1 }, tEnd);
-      if (S) { bassNote(ac, G.bass, S, 28 + D().mod(r0 - 4, 12), tEnd, 0.7, 3); drum(ac, G.drums, S, 'crash', tEnd, 0.6); drum(ac, G.drums, S, 'kick', tEnd, 0.5); }
+      if (S) { bassNote(ac, G.bass, S, 28 + D().mod(bassOf(sym) - 4, 12), tEnd, 0.7, 3); drum(ac, G.drums, S, 'crash', tEnd, 0.6); drum(ac, G.drums, S, 'kick', tEnd, 0.5); }
       setTimeout(() => { if (mine && Player._stop === mine) Player.stop(); }, (tEnd - now + 3.2) * 1000);
     }
   }
