@@ -76,6 +76,7 @@
       if (r && black && q !== 'dim' && flatRun(i)) r = false;
       out[i] = r;
     }
+    for (let i = 1; i < L.length; i++) if (L[i].pc === L[i - 1].pc && L[i].q === L[i - 1].q) out[i] = out[i - 1];   // the same chord again keeps its name
     return out;
   }
   const named = (pc, sharp) => (sharp ? SHARP : FLAT)[mod(pc, 12)];
