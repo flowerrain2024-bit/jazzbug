@@ -115,7 +115,7 @@
     const orig = D.rootOf(lick.key), octs = lick.octaveShift + D.shape(lick).o / 12;
     cur = { lick, keyPc: keyArg !== undefined && keyArg !== '' ? D.mod(+keyArg, 12) : p.key != null ? p.key : orig, tempo: p.tempo || Math.min(lick.tempo, 120), strokes: [] };
     try { cur.strokes = (await JBStore.get('notes', 'lick:' + id)) || []; } catch (e) {}
-    try { const mix = await JBStore.get('settings', 'mix2'); if (mix) Object.assign(JBPlayer.vol, mix); } catch (e) {}
+    await JBPlayer.loadMix();
     try { const ig = await JBStore.get('settings', 'inGain2'); if (ig) JBInput.gain = Math.min(5, ig); } catch (e) {}
     const fam = D.FAMILIES[lick.family];
     const list = data.licks.filter((l) => l.structure === lick.structure);
@@ -184,7 +184,7 @@
               <div class="row" style="gap: 4px"><button class="key-btn small" data-tempo="-5">−5</button><button class="key-btn small" data-tempo="5">+5</button><button class="key-btn small" data-tempo="orig">Orig</button></div></div>
             </div>
             <div role="group" aria-label="Tracks" class="tracks"><span class="label">Tracks</span>
-              ${['guitar', 'piano', 'bass', 'drums'].map((t) => `<div class="mix"><button class="track" data-track="${t}" aria-label="${t} on or off"><span class="led"></span>${t}</button><input type="range" class="vol" data-vol="${t}" min="0" max="1" step="0.02" value="${JBPlayer.vol[t]}" aria-label="${t} volume"></div>`).join('')}
+              ${['guitar', 'piano', 'bass', 'drums'].map((t) => `<div class="mix"><button class="track" data-track="${t}" aria-label="${t} on or off"><span class="led"></span>${t}</button>${JBPlayer.stepper(t)}</div>`).join('')}
             </div>
           </footer>
           <section class="input-strip" aria-label="Guitar input">
@@ -298,7 +298,7 @@
     h += `<div class="playhead" id="ph" style="left:${x(startB)}px;top:${T0 - 30}px;height:${YB - T0 + 34}px;opacity:0"></div>`;
     tab.innerHTML = h;
     $('#cd').textContent = '';
-    $('#shownIn').textContent = cur.keyPc !== D.rootOf(lick.key) ? ', shown in ' + D.spell(cur.keyPc, cur.keyPc) : '';
+    $('#shownIn').textContent = cur.keyPc !== D.rootOf(lick.key) ? ', shown in ' + keyLab(cur.keyPc) : '';
     drawGrammar();
     drawCof();
     sizeInk();
@@ -377,8 +377,8 @@
       v.chords.forEach((c) => {
         const a = Math.max(c[1], geo.startB), b = Math.min(c[1] + c[2], geo.endB);
         if (b - a < 0.01) return;                                   // chord not on the tab
-        const r = D.rootOf(c[0]), q = D.quality(c[0]), w = x(b) - x(a) - 8;
-        const tones = D.GUIDE[q].map((i) => D.spell(r + i, cur.keyPc)).join(' · ');
+        const q = D.quality(c[0]), w = x(b) - x(a) - 8;
+        const tones = D.GUIDE[q].map((i) => D.tone(/^[A-G][♭♯]?/.exec(c[0])[0], i)).join(' · ');
         const txt = w > 12 * (c[0].length + tones.length) * 0.62 ? `${esc(c[0])}: ${tones}` : tones;   // narrow chord: tones only
         h += `<span class="g-gtbar" style="left:${x(a) + 4}px;max-width:${Math.max(w, 30)}px">${txt}</span>`;
       });
@@ -415,10 +415,12 @@
     return { h: c[0], t: parts.join(' ') || 'Rest / sustain.' };
   }
 
+  const keyLab = (pc) => (cur.lick.structure === 'ii-V-i' ? D.spell(pc, D.minorKey(pc)) + 'm' : D.spell(pc, pc));
   function drawCof() {
     const R = 50;
-    const name = (pc) => D.spell(pc, pc);
-    const minor = (pc) => D.spell(pc + 9, pc + 9) + 'm';
+    // a minor lick turns through the minor keys; the small name in the middle is the relative key
+    const inMinor = cur.lick.structure === 'ii-V-i', name = keyLab;
+    const minor = (pc) => (inMinor ? D.spell(pc + 3, D.minorKey(pc)) : D.spell(pc + 9, pc) + 'm');
     $('#cof').innerHTML = `<svg viewBox="0 0 132 132" class="cof-bg"><circle cx="66" cy="66" r="65"/></svg>` +
       COF.map((pc, i) => { const a = i * Math.PI / 6; const on = pc === cur.keyPc; return `<button class="cof-k ${on ? 'on' : ''}" data-key="${pc}" style="left:${(66 + R * Math.sin(a)).toFixed(1)}px;top:${(66 - R * Math.cos(a)).toFixed(1)}px" aria-pressed="${on}" aria-label="Key ${name(pc)}">${name(pc)}</button>`; }).join('') +
       `<div class="cof-c"><span>${name(cur.keyPc)}</span><small>${minor(cur.keyPc)}</small></div>`;
@@ -486,6 +488,7 @@
     const root = $('#lick');
     drawStamps();
     setTempo(cur.tempo);
+    JBInput.attach($('#inWave'), $('#inLabel'), $('#inLevel'));
     JBPlayer.onBeat = (b, countdown) => {
       const ph = $('#ph'), cd = $('#cd'); if (!ph) return;
       cd.textContent = countdown ? countdown : '';
@@ -530,10 +533,7 @@
       syncTransport();
     });
     root.addEventListener('input', (e) => {
-      if (e.target.id === 'inGain') { JBInput.setGain(+e.target.value); $('#inGainV').textContent = '×' + (+e.target.value).toFixed(1); JBStore.put('settings', 'inGain2', JBInput.gain).catch(() => {}); return; }
-      const r = e.target.closest('[data-vol]'); if (!r) return;
-      JBPlayer.setVol(r.dataset.vol, +r.value);
-      JBStore.put('settings', 'mix2', JBPlayer.vol).catch(() => {});
+      if (e.target.id === 'inGain') { JBInput.setGain(+e.target.value); $('#inGainV').textContent = '×' + (+e.target.value).toFixed(1); JBStore.put('settings', 'inGain2', JBInput.gain).catch(() => {}); }
     });
     JBInput.onFeedback = () => { if ($('#tPlay')) syncTransport(); };
     JBInput.onGain = (g) => { const r = $('#inGain'); if (r) { r.value = g; $('#inGainV').textContent = '×' + g.toFixed(1); } JBStore.put('settings', 'inGain2', g).catch(() => {}); };
@@ -577,7 +577,7 @@
 
   function leave() {
     if (window.JBPlayer) JBPlayer.stop();
-    if (window.JBInput) JBInput.stop();
+    if (window.JBInput) JBInput.detach();
     window.removeEventListener('resize', onResize);
     if (ro) { ro.disconnect(); ro = null; }
     if (window.JBPlayer) { JBPlayer.onBeat = null; JBPlayer.onStop = null; }

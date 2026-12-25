@@ -79,7 +79,7 @@
     if (!name) { root.innerHTML = '<p class="readout">No such card. <a href="#/grammar">Back to the cards</a></p>'; return; }
     let saved = null;
     try { await load(); saved = await JBStore.get('settings', 'grammar'); } catch (e) { if (!data) { root.innerHTML = `<p class="readout">${esc(e.message)}</p>`; return; } }
-    try { const mix = await JBStore.get('settings', 'mix2'); if (mix) Object.assign(JBPlayer.vol, mix); } catch (e) {}
+    await JBPlayer.loadMix();
     try { const ig = await JBStore.get('settings', 'inGain2'); if (ig) JBInput.gain = Math.min(5, ig); } catch (e) {}
     if (!document.body.contains(root)) return;
     const land = LANDINGS[name] || null, i = names.indexOf(name);
@@ -110,8 +110,8 @@
   // ---------- the lines ----------
   function changes() {
     const out = [];
-    CHANGES[st.struct].split('|').forEach((bar, i) => { const c = bar.split(' '); c.forEach((x, j) => out.push([D.transposeChord(x, st.keyPc, st.struct === 'ii-V-i' ? st.keyPc + 3 : st.keyPc), i * 4 + j * 4 / c.length, 4 / c.length])); });
-    return out;
+    CHANGES[st.struct].split('|').forEach((bar, i) => { const c = bar.split(' '); c.forEach((x, j) => out.push([x, i * 4 + j * 4 / c.length, 4 / c.length])); });
+    return D.moveLine(out, st.keyPc, st.struct === 'ii-V-i' ? D.minorKey(st.keyPc) : st.keyPc);
   }
   const degAt = (m, sym) => D.degree(D.mod(m - D.rootOf(sym), 12), D.quality(sym));
   const pack = (notes, chords, extra) => Object.assign({ notes, chords, bpb: 4, end: Math.ceil(Math.max(...chords.map((c) => c[1] + c[2])) / 4 - 0.01) * 4, choruses: [0], feel: 'SWING', labels: [] }, extra);
@@ -263,6 +263,7 @@
 
   function wire() {
     const root = $('#gram');
+    JBInput.attach($('#inWave'), $('#inLabel'), $('#inLevel'));
     JBPlayer.onBeat = (b, countdown) => { if (!st || !st.line || !$('#soloTab')) return; if (b == null) $('#chorusN').textContent = countdown ? '–' : '1'; else now(b); };
     JBPlayer.onStop = () => { if (!st || !$('#tPlay')) return; document.querySelectorAll('#soloTab .now').forEach((x) => x.classList.remove('now')); st.k = -1; sync(); };
     // anything that changes the line keeps the band going
@@ -299,11 +300,10 @@
       const t = e.target;
       if (t.id === 'tempoR') $('#bpm').textContent = t.value;
       else if (t.id === 'inGain') { JBInput.setGain(+t.value); $('#inGainV').textContent = '×' + (+t.value).toFixed(1); JBStore.put('settings', 'inGain2', JBInput.gain).catch(() => {}); }
-      else if (t.dataset.vol) { JBPlayer.setVol(t.dataset.vol, +t.value); JBStore.put('settings', 'mix2', JBPlayer.vol).catch(() => {}); }
     });
     root.addEventListener('change', (e) => { if (e.target.id === 'tempoR') setTempo(+e.target.value); });
   }
-  function leave() { if (st) { JBPlayer.stop(); JBPlayer.onBeat = null; JBPlayer.onStop = null; JBInput.stop(); JBInput.onFeedback = null; JBInput.onGain = null; st = null; } }
+  function leave() { if (st) { JBPlayer.stop(); JBPlayer.onBeat = null; JBPlayer.onStop = null; JBInput.detach(); JBInput.onFeedback = null; JBInput.onGain = null; st = null; } }
 
   window.JBGrammar = { CHANGES, state: () => st, renderDrawer, mountDrawer, renderCard, mountCard, leave };
 })();

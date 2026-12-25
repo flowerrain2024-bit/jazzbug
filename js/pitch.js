@@ -125,9 +125,12 @@ window.JBPitch = (function () {
   }
   function quantize(list, o) {
     const G = grids(o.swing || 0.5), spb = o.spb;
+    // the first note of a take, played a little ahead of bar 1, belongs to bar 1 (unless you really played into it)
+    const at0 = (x) => (x.on - o.t0 - (o.lag == null ? 0.03 : o.lag)) / spb;
+    const i0 = o.start ? list.findIndex((x, i) => { const b = at0(x); return b > -0.36 && b < 0 && (!i || at0(list[i - 1]) < b - 1) && (i + 1 === list.length || at0(list[i + 1]) > 0.25); }) : -1;
     const read = (lag) => {
       const beats = new Map(); let cost = 0;
-      list.forEach((x, i) => { const b = (x.on - o.t0 - lag) / spb, k = Math.floor(b + 0.16); if (!beats.has(k)) beats.set(k, []); beats.get(k).push([i, b - k]); });
+      list.forEach((x, i) => { const b = (x.on - o.t0 - lag) / spb, k = Math.floor(b + (o.start && i === i0 ? 0.3 : 0.16)); if (!beats.has(k)) beats.set(k, []); beats.get(k).push([i, b - k]); });
       const pos = new Array(list.length).fill(null);
       beats.forEach((v, k) => {
         // more notes than any grid holds: the shortest ones go

@@ -5,37 +5,68 @@
   'use strict';
   const BUILTIN = /^(ipad|iphone)\b|built-?in|内建|内置|default/i;
   const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
-  let st = null, tapped = null;
+  // st: the running input. It lives on across the pages until you press Stop input. ui: where this page shows it
+  let st = null, tapped = null, ui = null, opening = null, tries = 0, again = 0, want = false;
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  async function open() {
-    const saved = await JBStore.get('settings', 'inputId').catch(() => '');
+  // the iPad sometimes never answers: give up after a while, and close the input if it still comes later
+  function ask(c, ms = 8000) {
+    return new Promise((res, rej) => {
+      let late = false; const t = setTimeout(() => { late = true; rej(new Error('the iPad did not answer. Unplug the iRig, plug it in again, then Listen')); }, ms);
+      navigator.mediaDevices.getUserMedia(c).then((s) => { clearTimeout(t); if (late) s.getTracks().forEach((x) => x.stop()); else res(s); }, (e) => { clearTimeout(t); if (!late) rej(e); });
+    });
+  }
+  async function find(saved) {
     const c = (id) => ({ audio: Object.assign({}, RAW, id ? { deviceId: { exact: id } } : {}) });
     let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia(c(saved)); } catch (e) { stream = await navigator.mediaDevices.getUserMedia(c('')); }
-    const tr = stream.getAudioTracks()[0];
-    if (BUILTIN.test(tr.label || '')) {
+    try { stream = await ask(c(saved)); } catch (e) { if (e.name === 'NotAllowedError') throw e; await nap(500); stream = await ask(c('')); }
+    if (BUILTIN.test(stream.getAudioTracks()[0].label || '')) {
       const list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
       const ext = list.find((d) => d.label && !BUILTIN.test(d.label));
-      if (ext) { stream.getTracks().forEach((t) => t.stop()); stream = await navigator.mediaDevices.getUserMedia(c(ext.deviceId)); }
+      if (ext) { stream.getTracks().forEach((t) => t.stop()); try { stream = await ask(c(ext.deviceId)); } catch (e) { stream = await ask(c('')); } }
     }
-    const t2 = stream.getAudioTracks()[0];
-    const id = t2.getSettings ? t2.getSettings().deviceId : '';
+    return stream;
+  }
+  async function open() {
+    const saved = await JBStore.get('settings', 'inputId').catch(() => '');
+    let stream = await find(saved);
+    // the iRig was here before: it can take a moment to come back after it was closed
+    if (saved && BUILTIN.test(stream.getAudioTracks()[0].label || '')) { await nap(900); stream.getTracks().forEach((t) => t.stop()); stream = await find(saved); }
+    const t2 = stream.getAudioTracks()[0], id = t2.getSettings ? t2.getSettings().deviceId : '';
     if (id && !BUILTIN.test(t2.label || '')) JBStore.put('settings', 'inputId', id).catch(() => {});
     return stream;
   }
+  function say(text, warn) {
+    if (st) { st.text = text; st.warn = warn; }
+    if (!ui || !ui.label.isConnected) return;
+    ui.label.textContent = text; ui.label.style.color = !st ? '' : warn ? '#E0A040' : '#A9BC5A';
+    const b = document.getElementById('inBtn'); if (b) b.textContent = st ? 'Stop input' : 'Listen';
+  }
+  // the system took the input away (screen lock, another app, a plug): get it back
+  async function lost(me) {
+    if (st !== me || again) return;
+    if (me.taps) { if (Input.onLost) Input.onLost(); }                 // a take that is running ends here and is kept
+    if (document.visibilityState !== 'visible') return;                // tried again when the app is back in front
+    if (tries >= 4) { me.stop(); st = null; want = false; say('Input lost. Tap Listen to connect again', true); return; }
+    say('● Reconnecting…', true);
+    again = setTimeout(async () => {
+      again = 0; if (st !== me) return; await Input.restart();
+      while (want && !st && tries < 4) { await nap(1500 * tries++); if (want && !st) await launch(); }
+    }, tries ? 1500 * tries : 300);
+    tries++;
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !st || !st.track) return;
+    const me = st; tries = 0; setTimeout(() => { if (st === me && (me.track.readyState !== 'live' || me.track.muted)) lost(me); }, 700);
+  });
 
-  const Input = {
-    get on() { return !!st; },
-    monitor: true,
-    gain: 1, onGain: null,
-    setGain(v) { Input.gain = v; if (st && st.vol) st.vol.gain.setTargetAtTime(v, JBAudio.ctx().currentTime, 0.02); },
-    async start(canvas, label, levelEl) {
-      if (st) return;
-      if (window.JBPlayer && JBPlayer.playing) JBPlayer.stop();
-      const me = st = { stopped: false };
+  function launch(quiet) { const p = opening = go(quiet).finally(() => { if (opening === p) opening = null; }); return p; }
+  async function go(quiet) {
+      if (!quiet && window.JBPlayer && JBPlayer.playing) JBPlayer.stop();
+      const me = st = { stop() {}, text: 'Opening…' }; say('Opening…', true);
       const gone = () => { if (st === me) return false; stream.getTracks().forEach((t) => t.stop()); return true; };   // stopped while it was still opening
       let stream;
-      try { stream = await open(); } catch (e) { if (st === me) { st = null; label.textContent = 'No input: ' + e.message; } return; }
+      try { stream = await open(); } catch (e) { if (st === me) { st = null; say('No input: ' + e.message); } return; }
       if (gone()) return;
       const ac = await JBAudio.reset();
       if (gone()) return;
@@ -64,13 +95,24 @@
       const raw = ac.createAnalyser(); raw.fftSize = 2048; mono.connect(raw); raw.connect(mute);
       const rbuf = new Float32Array(raw.fftSize);
       mono.connect(hp); hp.connect(vol); vol.connect(pre); pre.connect(lim); lim.connect(an); an.connect(mute); mute.connect(ac.destination); lim.connect(mon); mon.connect(ac.destination);
-      const buf = new Float32Array(an.fftSize), g = canvas.getContext('2d');
-      label.textContent = builtin ? '● iPad microphone (plug in the iRig)' : '● ' + name;
-      label.style.color = builtin ? '#E0A040' : '#A9BC5A';
+      const buf = new Float32Array(an.fftSize), track = stream.getAudioTracks()[0];
+      let quietSince = 0, mutedSince = 0;
       let raf = 0, loudSince = 0;
       Input.feedback = false;
       const draw = () => {
+        raf = requestAnimationFrame(draw);
+        // gone without a word: a closed track, or nothing but zeros (a real input always has a little noise)
+        raw.getFloatTimeDomainData(rbuf);
+        const t = performance.now(), dead = ac.state === 'running' && rbuf.every((v) => v === 0);
+        if (!dead) { quietSince = 0; if (t - born > 5000) tries = 0; } else if (!quietSince) quietSince = t;
+        if (!track.muted) mutedSince = 0; else if (!mutedSince) mutedSince = t;
+        if (track.readyState !== 'live' || (mutedSince && t - mutedSince > 2000) || (quietSince && tries < 2 && t - quietSince > 4000)) { quietSince = mutedSince = 0; lost(me); }
         an.getFloatTimeDomainData(buf);
+        if (ui && ui.canvas.isConnected) scope(ui.canvas, ui.canvas.getContext('2d'), ui.level);
+        guard();
+        if (ac.state !== 'running') ac.resume().catch(() => {});
+      };
+      const scope = (canvas, g, levelEl) => {
         const W = canvas.width, H = canvas.height;
         g.clearRect(0, 0, W, H);
         g.strokeStyle = '#5A4C3C'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
@@ -81,10 +123,11 @@
         rms = Math.sqrt(rms / W);
         const db = 20 * Math.log10(rms || 1e-9);
         levelEl.textContent = rms ? Math.round(db) + ' dB' : '— dB';
+      };
+      const guard = () => {
         // feedback guard. The iRig 2 shares the iPad's headphone jack for input and output, so the guitar we
         // send back can leak into the input and run away as a roar. A real guitar decays; a loop holds the raw
         // input loud. If the raw input stays above -14 dB for 0.4 s while we monitor, monitoring goes off.
-        raw.getFloatTimeDomainData(rbuf);
         let rr = 0; for (let i = 0; i < rbuf.length; i += 4) rr += rbuf[i] * rbuf[i];
         rr = Math.sqrt(rr / (rbuf.length / 4));
         if (rr > 0.2 && Input.monitor && !builtin) { if (!loudSince) loudSince = performance.now(); } else loudSince = 0;
@@ -92,16 +135,37 @@
           loudSince = 0;
           Input.setMonitor(false);
           Input.feedback = true;
-          label.textContent = '● Feedback: headphone sound turned off. Lower the iPad volume or iRig gain, then Hear: ON'; label.style.color = '#E0A040';
+          say('● Feedback: headphone sound turned off. Lower the iPad volume or iRig gain, then Hear: ON', true);
           if (Input.onFeedback) Input.onFeedback();
         }
-        if (ac.state !== 'running') ac.resume().catch(() => {});
-        raf = requestAnimationFrame(draw);
       };
+      const born = performance.now();
+      Object.assign(me, { stop: () => { cancelAnimationFrame(raf); try { src.disconnect(); mono.disconnect(); hp.disconnect(); vol.disconnect(); pre.disconnect(); lim.disconnect(); mon.disconnect(); raw.disconnect(); } catch (e) {} stream.getTracks().forEach((t) => t.stop()); }, mon, vol, builtin, mono, mute, name, track, taps: 0 });
+      say(builtin ? '● iPad microphone (plug in the iRig)' : '● ' + name, builtin);
+      track.addEventListener('ended', () => lost(me));
       draw();
-      st = { stop: () => { cancelAnimationFrame(raf); try { src.disconnect(); mono.disconnect(); hp.disconnect(); vol.disconnect(); pre.disconnect(); lim.disconnect(); mon.disconnect(); raw.disconnect(); } catch (e) {} stream.getTracks().forEach((t) => t.stop()); }, mon, vol, builtin, mono, mute, name };
+    }
+
+  const Input = {
+    get on() { return !!st; },
+    get waiting() { return !!(again || opening); },
+    get ready() { return !!(st && st.mono); },
+    // a page shows the input that is already running
+    attach(canvas, label, level) { ui = { canvas, label, level }; if (st) say(st.text || 'Opening…', st.warn); },
+    // a page goes away: the input stays open
+    detach() { ui = null; },
+    // opened again in place, with a fresh audio engine. quiet: the band is about to start, do not stop it
+    async restart(quiet) { if (!st) return; const tap = st.taps; st.stop(); st = null; if (tap && Input.onLost) Input.onLost(); await launch(quiet); },
+    monitor: true,
+    gain: 1, onGain: null,
+    setGain(v) { Input.gain = v; if (st && st.vol) st.vol.gain.setTargetAtTime(v, JBAudio.ctx().currentTime, 0.02); },
+    async start(canvas, label, level) {
+      Input.attach(canvas, label, level);
+      if (st) { if (opening) await opening; return; }
+      clearTimeout(again); again = 0; tries = 0; want = true;
+      await launch();
     },
-    onFeedback: null,
+    onFeedback: null, onLost: null,
     get builtin() { return !!(st && st.builtin); },
     // hands over the guitar as it comes in, block by block: onBlock(Float32Array, time of its first sample)
     async tap(onBlock) {
@@ -109,16 +173,17 @@
       if (!ac.audioWorklet) throw new Error('This browser cannot record here.');
       if (tapped !== ac) { await ac.audioWorklet.addModule('js/recorder-worklet.js'); tapped = ac; }
       if (!st || !st.mono) throw new Error('The input was turned off.');
-      const node = new AudioWorkletNode(ac, 'jb-recorder', { channelCount: 1, channelCountMode: 'explicit' }), from = st.mono;
+      const node = new AudioWorkletNode(ac, 'jb-recorder', { channelCount: 1, channelCountMode: 'explicit' }), me = st, from = me.mono; let live = true; me.taps++;
       node.port.onmessage = (e) => onBlock(e.data.x, e.data.t);
       from.connect(node); node.connect(st.mute);
-      return { ac, stop() { node.port.onmessage = null; try { from.disconnect(node); node.disconnect(); } catch (e) {} } };
+      return { ac, stop() { if (live) { live = false; me.taps--; } node.port.onmessage = null; try { from.disconnect(node); node.disconnect(); } catch (e) {} } };
     },
     setMonitor(on) {
       Input.monitor = on;
       if (st && st.mon) { const ac = JBAudio.ctx(); st.mon.gain.cancelScheduledValues(ac.currentTime); st.mon.gain.setValueAtTime(st.mon.gain.value, ac.currentTime); if (on && !st.builtin) st.mon.gain.setTargetAtTime(1, ac.currentTime, 0.3); else st.mon.gain.setValueAtTime(0, ac.currentTime); }
     },
-    stop() { if (st && st.stop) st.stop(); st = null; }
+    // the player's own Stop input
+    stop() { clearTimeout(again); again = 0; want = false; if (st) st.stop(); st = null; say('Off'); if (ui && ui.level) ui.level.textContent = '— dB'; }
   };
   window.JBInput = Input;
 })();

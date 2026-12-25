@@ -26,7 +26,7 @@
   async function play() {
     const me = st, token = me.token = {}; me.on = true; draw('Tuning up…');
     try {
-      if (!me.tunes) { me.tunes = (await JBData.tunes()).tunes; try { const mix = await JBStore.get('settings', 'mix2'); if (mix) Object.assign(JBPlayer.vol, mix); } catch (e) {} }
+      if (!me.tunes) { me.tunes = (await JBData.tunes()).tunes; await JBPlayer.loadMix(); }
       if (st !== me || me.token !== token) return;
       if (order.length !== me.tunes.length) { order = me.tunes.map((_, i) => i); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } }
       const t = me.now = me.tunes[order[at % order.length]];

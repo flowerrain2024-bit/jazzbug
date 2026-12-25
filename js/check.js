@@ -2,7 +2,7 @@
 // Each test writes a one-line result into `results`; "Copy report" collects them for Claude.
 (function () {
   'use strict';
-  const BUILD = '1.2.0'; // keep in step with sw.js VERSION
+  const BUILD = '1.2.1'; // keep in step with sw.js VERSION
   const results = {};
   let ctx = null;            // shared AudioContext (created on first tap — iOS rule)
   let stopFns = [];          // cleanup when leaving the page
@@ -259,6 +259,7 @@
   const seen = (list) => list.map((d) => d.label || '?').join(' | ') || 'none listed';
   async function listen() {
     if (input) return;
+    JBInput.stop();             // the guitar input of the other pages would hold the iRig
     input = { stop: () => {} }; // guard against double taps while we start
     audio(); // touch the AudioContext inside the tap (iOS gesture rule)
     // Mode A = raw guitar (no voice processing). Mode B = Safari defaults, used if A gives digital silence on this iPad.
@@ -366,7 +367,7 @@
     if (rec) return;
     if (!window.MediaRecorder) { say('rec', 'This browser cannot record. iPadOS 14.3+ Safari can.'); setStamp('rec', 'bad', 'NO RECORDER'); record('rec', 'MediaRecorder missing', 'bad'); return; }
     if (input) input.stop(); // one input user at a time
-    rec = { stop: () => {} }; // guard against double taps
+    JBInput.stop(); rec = { stop: () => {} }; // guard against double taps
     audio();
     let stream;
     try { stream = (await openInput(RAW)).stream; }

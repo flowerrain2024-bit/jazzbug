@@ -15,12 +15,13 @@
   function backing(bk) {
     if (bk.kind === 'tune') { const t = tunes.find((x) => x.id === bk.id); return t ? JBTunes.backing(t, bk.keyPc) : null; }
     const ch = JBGrammar.CHANGES[bk.id]; if (!ch) return null;
-    const pc = bk.keyPc || 0, sp = bk.id === 'ii-V-i' ? pc + 3 : pc, chords = [];
-    ch.split('|').forEach((bar, i) => { const c = bar.split(' '); c.forEach((x, j) => chords.push([D.transposeChord(x, pc, sp), i * 4 + j * 4 / c.length, 4 / c.length])); });
+    const pc = bk.keyPc || 0, sp = bk.id === 'ii-V-i' ? D.minorKey(pc) : pc; let chords = [];
+    ch.split('|').forEach((bar, i) => { const c = bar.split(' '); c.forEach((x, j) => chords.push([x, i * 4 + j * 4 / c.length, 4 / c.length])); });
+    chords = D.moveLine(chords, pc, sp);
     const L = ch.split('|').length * 4;
     return { title: D.STRUCTURES[bk.id], chords, bpb: 4, L, keyPc: pc, minor: bk.id === 'ii-V-i', orig: 0, style: 'Medium Swing', feel: 'SWING', tempo: 120, marks: [0], segs: [{ id: bk.id, keyPc: pc, a: 0, z: L }], ending: chords[chords.length - 1][0] };
   }
-  const keyName = (b) => D.spell(b.keyPc, b.minor ? b.keyPc + 3 : b.keyPc) + (b.minor ? 'm' : '');
+  const keyName = (b) => D.spell(b.keyPc, b.minor ? D.minorKey(b.keyPc) : b.keyPc) + (b.minor ? 'm' : '');
   const when = (t) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
@@ -34,6 +35,9 @@
     phrases(notes).forEach((ph) => { for (let i = 0; i < ph.length; i += 24) { const part = ph.slice(i, i + 24), c0 = chords.findIndex((c) => c[1] + c[2] > part[0][1] + EPS); P.finger(part, chords.slice(Math.max(0, c0))).forEach((f, k) => { part[k][3] = f[3]; part[k][4] = f[4]; }); } });
     return notes;
   }
+
+  const GRIP = 2;                 // how a take is fingered; takes from before are done again when they open
+  function follow(notes, chords) { D.flow(notes, chords).forEach((f, i) => { notes[i][3] = f[0]; notes[i][4] = f[1]; }); return notes; }
 
   // ---------- the band's four bars ----------
   const chordAt = (b) => P.chordAt(st.bg.chords, b + 0.01)[0];
@@ -79,7 +83,7 @@
     try { const [t, l] = await Promise.all([D.tunes(), D.licks()]); tunes = t.tunes; licks = l; P.learn(l.licks.filter((x) => !x.own)); } catch (e) { root.innerHTML = `<p class="readout">${esc(e.message)}</p>`; return; }
     let saved = null, takes = [], own = [];
     try { saved = await JBStore.get('settings', 'create'); } catch (e) {}
-    try { const mix = await JBStore.get('settings', 'mix2'); if (mix) Object.assign(JBPlayer.vol, mix); } catch (e) {}
+    await JBPlayer.loadMix();
     try { const ig = await JBStore.get('settings', 'inGain2'); if (ig) JBInput.gain = Math.min(5, ig); } catch (e) {}
     try { takes = (await JBStore.entries('takes')).map(([, v]) => v).sort((a, b) => b.created - a.created); own = (await JBStore.entries('licks')).map(([, v]) => v).sort((a, b) => b.created - a.created); } catch (e) {}
     if (!document.body.contains(root)) return;
@@ -87,7 +91,7 @@
     if (!backing(st.bk)) st.bk = { kind: 'struct', id: 'ii-V-I', keyPc: 0 };
     const [what, id] = args;
     if (what === 'over' && tunes.some((t) => t.id === id)) { let k = null; try { k = await JBStore.get('settings', 'tune:' + id); } catch (e) {} st.bk = { kind: 'tune', id, keyPc: k && k.key != null ? k.key : null }; if (st.tab !== 'trade') st.tab = 'rec'; }
-    if (what === 'take') { const it = takes.find((t) => t.id === id); if (!it) return gone(root); st.page = 'take'; st.it = it; st.src = 'rec'; }
+    if (what === 'take') { const it = takes.find((t) => t.id === id); if (!it) return gone(root); st.page = 'take'; st.it = it; st.src = 'rec'; if (!it.edited && it.grip !== GRIP) { follow(it.notes, it.chords); it.grip = GRIP; store(); } }
     if (what === 'lick') {
       const it = id === 'new' ? blank() : own.find((l) => l.id === id); if (!it) return gone(root);
       st.page = 'lick'; st.it = it; st.mode = it.notes.length ? 'listen' : 'edit'; if (st.mode === 'edit') st.cur = { b: 0, s: 3 };
@@ -145,12 +149,14 @@
     const r = st.rec, trade = st.tab === 'trade'; let cls = '', h = '', s = '';
     if (!r) { h = trade ? 'Your turn to talk' : 'Ready'; s = st.note || (trade ? 'The band has the first four' : 'Count-in, then you are on tape'); }
     else if (r.busy) { h = 'One moment'; s = r.busy; }
+    else if (JBPlayer.ending) { h = 'Ending'; s = 'The band plays its last chord, then your take opens'; }
     else if (b == null) { h = 'Count-in'; s = trade ? 'The band has the first four' : 'You are on tape'; }
     else if (!trade) { cls = 'you'; h = 'Recording'; s = 'Time ' + (pass + 1) + ' · ' + mmss((pass * st.bg.L + b) * 60 / st.tempo); }
     else if (bandsTurn(pass, b)) { h = 'Band’s four'; s = 'Listen, you are next'; } else { cls = 'you'; h = 'Your four'; s = 'Say something back'; }
-    const sig = [cls, h, s, !!r, !!(r && r.busy)].join('|'); if (sig === st.stageSig && el.innerHTML) return; st.stageSig = sig;
+    const off = !!r && (!!r.busy || JBPlayer.ending), label = !r ? (trade ? '● Start trading' : '● Record') : r.done ? 'Saving…' : r.busy ? 'Opening…' : JBPlayer.ending ? 'Ending…' : '■ Stop';
+    const sig = [cls, h, s, label].join('|'); if (sig === st.stageSig && el.innerHTML) return; st.stageSig = sig;
     el.className = 'jam-now ' + cls;
-    el.innerHTML = `<b>${esc(h)}</b><span>${esc(s)}</span><button class="key-btn ${r ? '' : 'red'} rec-btn" id="recBtn" ${r && r.busy ? 'disabled' : ''}>${r ? '■ Stop' : trade ? '● Start trading' : '● Record'}</button>`;
+    el.innerHTML = `<b>${esc(h)}</b><span>${esc(s)}</span><button class="key-btn ${off ? 'wait' : 'red'} rec-btn" id="recBtn" ${off ? 'disabled' : ''}>${label}</button>`;
   }
 
   // ---------- recording ----------
@@ -163,9 +169,9 @@
     const fail = (m) => { if (st === me) { st.rec = null; st.note = m; stage(); sync(); } };
     try {
       if (JBPlayer.playing) JBPlayer.stop();
-      if (!JBInput.on) await JBInput.start($('#inWave'), $('#inLabel'), $('#inLevel'));
-      if (!JBInput.on) { const why = $('#inLabel') ? $('#inLabel').textContent : ''; return fail(why || 'No guitar input.'); }
-      if (st !== me) { JBInput.stop(); return; }
+      if (!JBInput.ready || JBInput.waiting) await JBInput.start($('#inWave'), $('#inLabel'), $('#inLevel'));
+      if (!JBInput.ready) { const why = $('#inLabel') ? $('#inLabel').textContent : ''; return fail(why || 'No guitar input.'); }
+      if (st !== me) return;
       const ac = JBAudio.ctx(); r.sr = ac.sampleRate; r.tr = JBPitch.tracker(ac.sampleRate); r.lag = st.lag == null ? latency(ac) : st.lag;
       r.tap = await JBInput.tap((x, t) => {
         if (r.t == null) r.t = t;
@@ -173,7 +179,7 @@
         r.pcm.push(q); r.n += x.length; r.tr.push(x);
       });
     } catch (e) { if (r.tap) r.tap.stop(); return fail('Could not record: ' + e.message); }
-    if (st !== me) { r.tap.stop(); JBInput.stop(); return; }
+    if (st !== me) { r.tap.stop(); return; }
     r.busy = null; r.abs = bg.chords; JBPlayer.clock = null; st.pass = 0;
     const four = 4 * bg.bpb;
     JBPlayer.play({ notes: [], chords: bg.chords }, {
@@ -195,7 +201,7 @@
   function heard(r, from, to, final) {
     const c = JBPlayer.clock || r.clock; if (!c || r.t == null) return { notes: [], lag: r.lag };
     const t0 = c.t0 - r.t, sec = (b) => t0 + r.lag + b * c.spb, list = r.tr.notes(Math.max(0, sec(from))).filter((x) => x.on >= sec(from) - 0.03 && x.on < sec(to) && x.m >= 40 && x.m <= 86);
-    const q = JBPitch.quantize(list, { t0, spb: c.spb, swing: c.swing, lag: r.lag, fixed: !final });
+    const q = JBPitch.quantize(list, { t0, spb: c.spb, swing: c.swing, lag: r.lag, fixed: !final, start: !!final });
     return q;
   }
   // the take is over: tab, sound and all are stored, and it opens
@@ -213,19 +219,19 @@
       else if (!notes.length) note = JBInput.builtin ? 'No notes heard. Plug in the iRig and try again.' : 'No notes heard. Check the cable and the guitar volume.';
       else {
         const chords = unroll(bg, end); chords.forEach((x) => { if (x[1] + x[2] > end) x[2] = end - x[1]; }); const cs = chords.filter((x) => x[2] > EPS);
-        finger(notes, cs);
+        follow(notes, cs);
         // where you come in before your bar line, the band's last notes make room
         const band = r.band.filter((b) => b[1] < end - EPS && !notes.some((n) => n[1] <= b[1] + EPS && b[1] - n[1] < 1.5 && Math.floor(n[1]) >= Math.floor(b[1]) - 1));
         id = 'take:' + Date.now().toString(36);
-        const take = { id, created: Date.now(), kind: r.trade ? 'trade' : 'free', title: bg.title, key: keyName(bg), bk: r.bk, tempo: r.tempo, style: bg.style, feel: bg.feel, bpb: bg.bpb, L: bg.L, chords: cs, end, notes, band, at: c.t0 - r.t + got.lag, sr: r.sr, ending: bg.ending };
+        const take = { id, created: Date.now(), kind: r.trade ? 'trade' : 'free', title: bg.title, key: keyName(bg), bk: r.bk, tempo: r.tempo, style: bg.style, feel: bg.feel, bpb: bg.bpb, L: bg.L, chords: cs, end, notes, band, at: c.t0 - r.t + got.lag, sr: r.sr, ending: bg.ending, grip: GRIP };
         const pcm = new Int16Array(r.n); let o = 0; r.pcm.forEach((x) => { pcm.set(x, o); o += x.length; });
         try { await JBStore.put('audio', id, { sr: r.sr, peak: r.peak, pcm: pcm.buffer }); await JBStore.put('takes', id, take); } catch (e) { id = null; note = 'Could not store the take: ' + e.message; }
         if (id && notes.length >= 12) { const lag = me.lag == null ? got.lag : me.lag * 0.6 + got.lag * 0.4; me.lag = Math.round(lag * 1000) / 1000; JBStore.put('settings', 'create', { tab: me.tab, bk: me.bk, lag: me.lag, tempos: me.tempos }).catch(() => {}); }
       }
     }
     if (st !== me || !me) return;
-    st.rec = null; JBInput.stop();
-    if (id) location.hash = '#/create/take/' + encodeURIComponent(id); else { st.note = note; $('#inLabel').textContent = 'Off'; stage(); sync(); }
+    st.rec = null;
+    if (id) location.hash = '#/create/take/' + encodeURIComponent(id); else { st.note = note; stage(); sync(); }
   }
   const bandsTurn2 = (bg, pass, b, four) => (pass * Math.ceil(bg.L / four - EPS) + Math.floor(b / four + EPS)) % 2 === 0;
 
@@ -264,7 +270,7 @@
     const it = st.it, notes = it.notes.concat(it.band || []).sort((a, b) => a[1] - b[1]);
     const ch = []; if (st.page === 'take') for (let b = 0; b < it.end - EPS; b += it.L) ch.push(b); else ch.push(0);
     const first = notes.length ? notes[0][1] : 0;
-    return { notes, chords: it.chords, bpb: it.bpb, end: it.end, choruses: ch, labels: [], W: ZOOM, first, through: 'Time' };
+    return { notes, chords: it.chords, bpb: it.bpb, end: it.end, choruses: ch, labels: st.page === 'take' ? Array.from({ length: it.bpb }, (_, i) => [i - it.bpb, i + 1, 'cnt']) : [], lead: st.page === 'take', W: ZOOM, first, through: 'Time' };
   }
   function draw() {
     const s = st.line = build(); st.els = null; const top = $('#tnMain').scrollTop;
@@ -272,14 +278,14 @@
     $('#chart').innerHTML = `<div class="solo-tab ${st.mode === 'edit' ? 'editing' : ''}" id="soloTab">${JBTunes.tabRows(s, st.mode === 'edit' ? null : st.loop)}</div>`;
     mark(); side(); sync(); $('#tnMain').scrollTop = top;
   }
-  const bars = (l) => (l[0] === l[1] ? 'bar ' + (l[0] + 1) : `bars ${l[0] + 1}–${l[1] + 1}`);
-  const phraseBars = (ph) => { const b = st.it.bpb, z = ph[ph.length - 1][1]; return [Math.max(0, Math.floor(ph[0][1] / b + EPS)), Math.floor(z / b + EPS)]; };
+  const bars = (l) => (l[0] < 0 ? (l[1] < 0 ? 'the count-in' : `the count-in to bar ${l[1] + 1}`) : l[0] === l[1] ? 'bar ' + (l[0] + 1) : `bars ${l[0] + 1}–${l[1] + 1}`);
+  const phraseBars = (ph) => { const b = st.it.bpb, z = ph[ph.length - 1][1]; return [Math.max(st.page === 'take' ? -1 : 0, Math.floor(ph[0][1] / b + EPS)), Math.floor(z / b + EPS)]; };
   function side() {
     const it = st.it, take = st.page === 'take', p = (t) => `<p class="small" style="margin: 0; line-height: 1.55">${t}</p>`; let h = '';
     if (st.mode === 'edit') {
       const n = st.sel;
       h = `<div class="label">${n ? 'The note you picked' : st.cur ? 'New note' : 'Edit notes'}</div>
-        ${n ? p(`${D.spell(n[0], it.keyPc || 0)} · string ${n[3]}, fret ${n[4]}`) : st.cur ? p(`String ${st.cur.s} · bar ${Math.floor(st.cur.b / it.bpb + EPS) + 1}, beat ${beatName(st.cur.b)}. Tap a fret to write it.`) : p('Tap a note to change it, or tap an empty spot on a string to write one there.')}
+        ${n ? p(`${D.spell(n[0], it.keyPc || 0)} · string ${n[3]}, fret ${n[4]}`) : st.cur ? p(`String ${st.cur.s} · ${st.cur.b < -EPS ? 'count-in' : 'bar ' + (Math.floor(st.cur.b / it.bpb + EPS) + 1)}, beat ${beatName(st.cur.b)}. Tap a fret to write it.`) : p('Tap a note to change it, or tap an empty spot on a string to write one there.')}
         <div class="pad" role="group" aria-label="Frets">${Array.from({ length: 18 }, (_, f) => `<button class="pad-k ${n && n[4] === f ? 'on' : ''}" data-fret="${f}" ${n || st.cur ? '' : 'disabled'}>${f}</button>`).join('')}</div>
         <div class="pad pad3">${[['left', '◀ Earlier'], ['right', 'Later ▶'], ['up', 'String ↑'], ['down', 'String ↓'], ['short', 'Shorter'], ['long', 'Longer']].map(([k, t]) => `<button class="key-btn small" data-ed="${k}" ${n ? '' : 'disabled'}>${t}</button>`).join('')}</div>
         <div class="row" style="gap: 6px"><button class="key-btn small" data-ed="del" ${n ? '' : 'disabled'}>Delete</button><button class="key-btn small" data-ed="undo" ${st.undo.length ? '' : 'disabled'}>Undo</button></div>
@@ -289,12 +295,12 @@
       const phs = phrases(it.notes).filter((x) => x.length >= 3), long = st.loop && st.loop[1] - st.loop[0] > 7, inLoop = st.loop ? pick().length : 0;
       h = `<div class="label">You hear</div><div class="row" style="gap: 6px"><button class="chip small ${st.src === 'rec' ? 'on' : ''}" data-src="rec" ${st.noAudio ? 'disabled' : ''}>Your recording</button><button class="chip small ${st.src === 'tab' ? 'on' : ''}" data-src="tab">The tab</button></div>
         ${it.kind === 'trade' ? p('Black: you. <span style="color: var(--blue)">Blue: the band.</span>') : ''}
-        <div class="side-blk"><div class="label">Make a lick</div>${st.loop ? `${p(`${bars(st.loop).replace(/^b/, 'B')} · ${inLoop} notes${long ? ' · pick 8 bars or fewer' : inLoop < 3 ? ' · needs 3 or more' : ''}`)}<div class="row" style="gap: 6px; margin-top: 8px"><button class="key-btn small red" data-make="1" ${long || inLoop < 3 ? 'disabled' : ''}>Make a lick</button><button class="key-btn small" id="loopClear">Whole take</button></div>` : p('Pick a phrase below, or tap the bars you like. They loop, and you can put them on the shelf.')}</div>
-        ${phs.length ? `<div class="side-blk"><div class="label">Your phrases</div>${phs.map((x) => { const b = phraseBars(x), on = st.loop && st.loop[0] === b[0] && st.loop[1] === b[1]; return `<button class="road ${on ? 'on' : ''}" data-loop="${b.join(',')}"><b>${bars(b).replace(/^b/, 'B')}</b><span>${x.length} notes${it.chords.length ? ' · ' + esc(P.chordAt(it.chords, Math.max(0, x[0][1]) + 0.01)[0]) : ''}</span></button>`; }).join('')}</div>` : ''}
+        <div class="side-blk"><div class="label">Make a lick</div>${st.loop ? `${p(`${bars(st.loop).replace(/^./, (c) => c.toUpperCase())} · ${inLoop} notes${long ? ' · pick 8 bars or fewer' : inLoop < 3 ? ' · needs 3 or more' : ''}`)}<div class="row" style="gap: 6px; margin-top: 8px"><button class="key-btn small red" data-make="1" ${long || inLoop < 3 ? 'disabled' : ''}>Make a lick</button><button class="key-btn small" id="loopClear">Whole take</button></div>` : p('Pick a phrase below, or tap the bars you like. They loop, and you can put them on the shelf.')}</div>
+        ${phs.length ? `<div class="side-blk"><div class="label">Your phrases</div>${phs.map((x) => { const b = phraseBars(x), on = st.loop && st.loop[0] === b[0] && st.loop[1] === b[1]; return `<button class="road ${on ? 'on' : ''}" data-loop="${b.join(',')}"><b>${bars(b).replace(/^./, (c) => c.toUpperCase())}</b><span>${x.length} notes${it.chords.length ? ' · ' + esc(P.chordAt(it.chords, Math.max(0, x[0][1]) + 0.01)[0]) : ''}</span></button>`; }).join('')}</div>` : ''}
         <div class="side-blk row" style="gap: 6px; flex-wrap: wrap"><button class="key-btn small" data-save="1" ${st.noAudio ? 'disabled' : ''}>Save the sound</button><button class="key-btn small" data-del="1">Delete take</button></div>
         ${st.noAudio ? p('The sound of this take is not on this device.') : ''}`;
     } else {
-      h = filed() + `<div class="side-blk"><div class="label">Loop</div>${st.loop ? `${p(bars(st.loop).replace(/^b/, 'B'))}<button class="key-btn small" id="loopClear" style="margin-top: 6px">Whole lick</button>` : p('Tap a bar to loop it; tap another to loop the bars between.')}</div>
+      h = filed() + `<div class="side-blk"><div class="label">Loop</div>${st.loop ? `${p(bars(st.loop).replace(/^./, (c) => c.toUpperCase()))}<button class="key-btn small" id="loopClear" style="margin-top: 6px">Whole lick</button>` : p('Tap a bar to loop it; tap another to loop the bars between.')}</div>
         <div class="side-blk"><button class="key-btn small" data-del="1">Delete lick</button></div>`;
     }
     $('#side').innerHTML = h;
@@ -325,7 +331,7 @@
     let best = null, bd = 17; const pos = JBRhythm.simplify(st.line.notes);
     st.line.notes.forEach((n, i) => { if (n[5] === 1) return; const d = Math.hypot((pos[i] - q.b) * q.wide, (n[3] - q.s) * 9); if (d < bd) { bd = d; best = n; } });
     if (best) { st.sel = best; st.cur = null; if (!JBPlayer.playing) ping(best[0]); }
-    else { st.sel = null; const k = Math.floor(q.b + EPS), slots = Math.round(1 / st.step); st.cur = { b: Math.min(st.it.end - st.step, Math.max(0, k + Math.round((q.b - k) * slots) * st.step)), s: q.s }; }
+    else { st.sel = null; const k = Math.floor(q.b + EPS), slots = Math.round(1 / st.step); st.cur = { b: Math.min(st.it.end - st.step, Math.max(st.page === 'take' ? -st.it.bpb : 0, k + Math.round((q.b - k) * slots) * st.step)), s: q.s }; }
     mark(); side();
   }
   const ping = (m) => { if (JBPlayer.note) JBPlayer.note(m); };
@@ -376,7 +382,7 @@
       if (k === 'del') { list.splice(list.indexOf(n), 1); st.sel = null; st.cur = { b: n[1], s: n[3] }; }
       if (k === 'left' || k === 'right') {
         const d = k === 'left' ? -1 : 1, slots = Math.round(1 / st.step), at = (d < 0 ? Math.ceil(n[1] * slots - 0.05) - 1 : Math.floor(n[1] * slots + 0.05) + 1) / slots;
-        const low = st.page === 'lick' ? -st.it.bpb : 0; if (at < low || at > st.it.end - 0.1 || list.some((x) => x !== n && (same(x[1], at) || (x[1] - n[1]) * (x[1] - at) < 0))) return;   // never past a neighbour
+        const low = -st.it.bpb; if (at < low || at > st.it.end - 0.1 || list.some((x) => x !== n && (same(x[1], at) || (x[1] - n[1]) * (x[1] - at) < 0))) return;   // never past a neighbour
         const b = list[list.indexOf(n) - 1]; if (d > 0 && b && same(b[1] + b[2], n[1])) b[2] = at - b[1]; n[1] = at;
       }
       if (k === 'up' || k === 'down') { const s = n[3] + (k === 'up' ? -1 : 1), f = s >= 1 && s <= 6 ? n[0] - OPEN[s - 1] : -1; if (f >= 0 && f <= 20) { n[3] = s; n[4] = f; } }
@@ -388,7 +394,7 @@
   // ---------- from a take to the shelf ----------
   function pick() { const b = st.it.bpb, a = st.loop[0] * b, z = (st.loop[1] + 1) * b; return st.it.notes.filter((n) => n[1] >= a - EPS && n[1] < z - EPS); }
   async function makeLick() {
-    const it = st.it, bpb = it.bpb, got = pick(); let a = st.loop[0] * bpb; const z = (st.loop[1] + 1) * bpb;
+    const it = st.it, bpb = it.bpb, got = pick(); let a = Math.max(0, st.loop[0]) * bpb; const z = (st.loop[1] + 1) * bpb;
     if (st.loop[1] > st.loop[0] && got[0][1] >= a + bpb - 1.6) a += bpb;        // it starts with a pickup into the next bar
     const from = Math.min(a, Math.floor(got[0][1] + EPS)), chords = [];
     it.chords.forEach((c) => { const s = Math.max(c[1], from), e = Math.min(c[1] + c[2], z); if (e - s < 0.05) return; if (s < a - EPS) { chords.push([c[0], s - a, Math.min(e, a) - s, 1]); if (e > a + EPS) chords.push([c[0], 0, e - a]); } else chords.push([c[0], s - a, e - s]); });
@@ -415,10 +421,10 @@
       const bg = st.bg; JBPlayer.play({ notes: [], chords: bg.chords }, { tempo: st.tempo, loop: true, countIn: st.countIn, style: bg.style, feel: bg.feel, bpb: bg.bpb, startB: 0, endB: bg.L, marks: bg.marks, ending: bg.ending });
       sync(); return;
     }
-    const it = st.it, s = st.line, bpb = it.bpb, low = Math.floor(Math.min(0, s.first) / bpb + EPS) * bpb, a = st.loop && st.mode === 'listen' ? st.loop[0] * bpb : low, b = st.loop && st.mode === 'listen' ? (st.loop[1] + 1) * bpb : it.end;
+    const it = st.it, s = st.line, bpb = it.bpb, low = Math.floor(Math.min(0, s.first) / bpb + EPS) * bpb || (s.lead && st.countIn ? -bpb : 0), a = st.loop && st.mode === 'listen' ? st.loop[0] * bpb : low, b = st.loop && st.mode === 'listen' ? (st.loop[1] + 1) * bpb : it.end;
     const buf = st.page === 'take' && st.src === 'rec' ? tapeBuffer() : null, own = buf ? s.notes.filter((n) => n[5] === 1) : s.notes;
     JBPlayer.play({ notes: own.filter((n) => n[1] >= a - EPS && n[1] < b - EPS), chords: it.chords.map((c) => c.slice(0, 3)) }, {
-      tempo: st.tempo, loop: true, countIn: st.countIn, style: it.style || 'Medium Swing', feel: it.feel, bpb, startB: a, endB: b, marks: [0], ending: it.ending || it.chords[it.chords.length - 1][0],
+      tempo: st.tempo, loop: true, countIn: st.countIn, style: it.style || 'Medium Swing', feel: it.feel, bpb, startB: a, endB: b, lead: s.lead && a < 0 ? -a : 0, marks: [0], ending: it.ending || it.chords[it.chords.length - 1][0],
       tape: buf ? { buffer: buf, at: it.at, gain: Math.min(12, 1.6 / Math.max(0.02, st.audio.peak)) } : null
     });
     st.pass = 1; st.last = -1e9; st.k = -1; st.rowNow = null; sync();
@@ -477,7 +483,7 @@
       if (!t) return;
       if (d.menu) { if (!open && !st.rec) $('#' + d.menu).classList.add('open'); return; }
       if (t.tagName === 'A') { if (/^#\/lick\//.test(t.getAttribute('href') || '')) { try { sessionStorage.setItem('jbFrom', JSON.stringify({ href: '#/create/lick/' + encodeURIComponent(st.it.id), label: 'the editor' })); } catch (err) {} } return; }
-      if (t.id === 'recBtn') { if (!st.rec) record(); else if (!JBPlayer.clock) JBPlayer.stop(); else JBPlayer.end(); return; }
+      if (t.id === 'recBtn') { if (!st.rec) record(); else { if (!JBPlayer.clock) JBPlayer.stop(); else JBPlayer.end(); if (st) stage(); } return; }
       if (d.tab) { if (st.rec || d.tab === st.tab) return; if (JBPlayer.playing) JBPlayer.stop(); st.tab = d.tab; st.note = ''; st.stageSig = null; save(); drawRoom(); $('#tnMain').scrollTop = 0; }
       else if (d.back) { JBStore.put('settings', 'create', { tab: st.page === 'take' ? 'takes' : 'licks', bk: st.bk, lag: st.lag, tempos: st.tempos }).catch(() => {}).then(() => { location.hash = '#/create'; }); }
       else if (d.over) { if (JBPlayer.playing) JBPlayer.stop(); const i = d.over.indexOf(':'), kind = d.over.slice(0, i); st.bk = { kind, id: d.over.slice(i + 1), keyPc: kind === 'struct' ? (st.bk.kind === 'struct' ? st.bk.keyPc : 0) : null }; setBacking(); st.stageSig = null; save(); drawRoom(); }
@@ -496,24 +502,26 @@
       else if (d.tempo) setTempo(d.tempo === 'orig' ? (st.page === 'room' ? st.bg.tempo : st.it.tempo) : st.tempo + +d.tempo);
       else if (d.track) { JBPlayer.setTrack(d.track, !JBPlayer.tracks[d.track]); sync(); }
       else if (t.id === 'tPlay') { if (st.rec) return; JBPlayer.toggle(play); sync(); }
-      else if (t.id === 'tStop') { JBPlayer.end(); sync(); }
+      else if (t.id === 'tStop') { JBPlayer.end(); sync(); if (st.rec) stage(); }
       else if (t.id === 'tCount') { st.countIn = !st.countIn; sync(); }
       else if (t.id === 'inBtn') { if (JBInput.on) { JBInput.stop(); $('#inLabel').textContent = 'Off'; sync(); } else JBInput.start($('#inWave'), $('#inLabel'), $('#inLevel')).then(sync); }
       else if (t.id === 'monBtn') { JBInput.setMonitor(!JBInput.monitor); sync(); }
     });
+    JBInput.attach($('#inWave'), $('#inLabel'), $('#inLevel'));
     JBInput.onFeedback = () => { if (st) sync(); };
+    // the iRig went away in the middle of a take: stop and keep what is there
+    JBInput.onLost = () => { if (st && st.rec && st.rec.armed && !st.rec.done) JBPlayer.stop(); };
     JBInput.onGain = (g) => { const r = $('#inGain'); if (r) { r.value = g; $('#inGainV').textContent = '×' + g.toFixed(1); } JBStore.put('settings', 'inGain2', g).catch(() => {}); };
     root.addEventListener('input', (e) => {
       const t = e.target;
       if (t.id === 'tempoR') $('#bpm').textContent = t.value;
       else if (t.id === 'lkName') { st.it.name = t.value.trim() || 'My lick'; if (st.it.notes.length) store(); }
       else if (t.id === 'inGain') { JBInput.setGain(+t.value); $('#inGainV').textContent = '×' + (+t.value).toFixed(1); JBStore.put('settings', 'inGain2', JBInput.gain).catch(() => {}); }
-      else if (t.dataset.vol) { JBPlayer.setVol(t.dataset.vol, +t.value); JBStore.put('settings', 'mix2', JBPlayer.vol).catch(() => {}); }
     });
     root.addEventListener('change', (e) => { if (e.target.id === 'tempoR') setTempo(+e.target.value); });
   }
   // leaving in the middle of a take keeps it
-  function leave() { if (!st) return; JBPlayer.stop(); st = null; JBPlayer.onBeat = null; JBPlayer.onStop = null; JBInput.stop(); JBInput.onFeedback = null; JBInput.onGain = null; }
+  function leave() { if (!st) return; JBPlayer.stop(); st = null; JBPlayer.onBeat = null; JBPlayer.onStop = null; JBInput.detach(); JBInput.onFeedback = null; JBInput.onLost = null; JBInput.onGain = null; }
 
   window.JBCreate = { state: () => st, render, mount, leave, answer, wav };
 })();

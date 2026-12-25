@@ -4,7 +4,8 @@
   const PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const FLAT = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
   const SHARP = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
-  const SHARP_KEYS = new Set([7, 2, 9, 4, 11, 6]); // G D A E B F♯
+  // the circle of fifths: G D A E B with sharps, F B♭ E♭ A♭ D♭ G♭ with flats. Minor keys follow their relative major
+  const SHARP_KEYS = new Set([7, 2, 9, 4, 11]);
   const mod = (a, n) => ((a % n) + n) % n;
 
   const FAMILIES = {
@@ -44,12 +45,58 @@
     'maj7911#': 'maj7#11', 'maj79#11#': 'maj7#9#11', '+7911#': '+7#11', '+j7': 'maj7#5', sus7: '7sus', sus79: '9sus', sus7913: '13sus' };
   const symbol = (s) => { const m = /^([A-G][b#]?)([^/]*)(.*)$/.exec(s); return m && WEIMAR[m[2]] ? m[1] + WEIMAR[m[2]] + m[3] : s; };
   const spell = (pc, keyPc) => (SHARP_KEYS.has(mod(keyPc, 12)) ? SHARP : FLAT)[mod(pc, 12)];
-  function transposeChord(sym, t, keyPc) {
-    const m = /^([A-G][b#]?)(.*?)(?:\/([A-G][b#]?))?$/.exec(sym);
+  // the major key a minor key is spelled in. E♭ minor keeps its flats; G♯/A♭, C♯/D♭ and F♯/G♭ minor go with the tune around them
+  function minorKey(pc, around) {
+    pc = mod(pc, 12); if (pc === 3) return 6;
+    return around != null && [1, 6, 8].includes(pc) && !SHARP_KEYS.has(mod(around, 12)) && mod(around, 12) !== 0 ? 1 : mod(pc + 3, 12);
+  }
+  // Chords in a row, each with the major key it is heard in: which ones take a sharp root (true) and which a flat one.
+  // list: [[symbol, key, tune's key?], ...], already in the key they are shown in. Chords of the key follow its side of the
+  // circle; borrowed ones (♭II ♭III ♭VI ♭VII) are flat; a diminished chord on its way up is sharp, on its way down flat;
+  // chords a fourth apart (ii V I) are written the same way. checks/check_spelling.js compares this with the 100 charts.
+  const OUTSIDE = [1, 3, 6, 8, 10];
+  function sharps(list) {
+    const out = [], L = list.map(([sym, key, around]) => { const s = sym.split('/'); return { pc: rootOf(sym), q: quality(sym), bass: s[1] && rootOf(s[1]) != null ? rootOf(s[1]) : rootOf(sym), key, around: around == null ? key : around }; });
+    // a cycle of fourths that comes from B♭ or E♭ stays flat all the way: B♭7 E♭7 A♭7 D♭7 G♭7
+    const flatRun = (i) => { for (let j = i, p = L[i].pc; j >= 0; j--) { if (L[j].pc === p) { /* the same chord again */ } else if (mod(p - L[j].pc, 12) === 5) p = L[j].pc; else return false; if (p === 3 || p === 10) return !SHARP_KEYS.has(mod(L[i].around, 12)); } return false; };
+    for (let i = L.length - 1; i >= 0; i--) {
+      const { pc, q, key, around } = L[i], o = mod(pc - key, 12), side = SHARP_KEYS.has(mod(key, 12)), outside = OUTSIDE.includes(o), black = FLAT[pc].length > 1;
+      let k = i + 1; while (k < L.length && L[k].pc === pc) k++;
+      const n = L[k], to = n ? mod(n.pc - pc, 12) : -1, minor = q === 'min' || q === 'hd', dom = q === 'dom' || q === 'sus';
+      let r = side;
+      if (q === 'dim') {
+        const step = n ? mod(n.bass - pc, 12) : -1;
+        if (step === 11) r = false; else if (outside) r = step === 1 || pc === 6 || (o !== 3 && o !== 10);
+      } else if (outside) r = o === 6 ? (dom ? to === 5 || (to !== 11 && side) : q !== 'maj') : q === 'hd' && o !== 10;
+      if (dom && (pc === 3 || pc === 10)) r = side && to === 5;                                     // E♭7 and B♭7, unless they lead on to a sharp chord
+      if (black && to === 5 && FLAT[n.pc].length > 1 && (dom || (minor && ['dom', 'sus'].includes(n.q)))) r = out[k];
+      // F♯ and C♯ on the way to D, E, A or B
+      if (n && [2, 4, 9, 11].includes(n.pc) && to !== 11 && !flatRun(i) && ((minor && (pc === 6 || pc === 1)) || (dom && pc === 6 && around !== 1 && around !== 6))) r = true;
+      if (minor && pc === 6 && to === 1) r = true;
+      if (r && black && q !== 'dim' && flatRun(i)) r = false;
+      out[i] = r;
+    }
+    return out;
+  }
+  const named = (pc, sharp) => (sharp ? SHARP : FLAT)[mod(pc, 12)];
+  // a tone above a root, by its letter: the ♭7 of C is B♭, the 3 of D is F♯ (C♭ F♭ E♯ B♯ and double accidentals stay plain)
+  const STEP = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6];
+  function tone(root, iv) {
+    iv = mod(iv, 12); const l = 'CDEFGAB'['CDEFGAB'.indexOf(root[0]) + STEP[iv] - ('CDEFGAB'.indexOf(root[0]) + STEP[iv] > 6 ? 7 : 0)], pc = mod(rootOf(root) + iv, 12), a = mod(pc - PC[l] + 6, 12) - 6;
+    return FLAT[pc].length === 1 ? FLAT[pc] : a === 1 ? SHARP[pc] : a === -1 ? FLAT[pc] : named(pc, /[#♯]/.test(root));
+  }
+  // a symbol moved by t semitones, its root written with a sharp or a flat, the bass to match
+  function moveChord(sym, t, sharp) {
+    const m = /^([A-G][b#♭♯]?)(.*?)(?:\/([A-G][b#♭♯]?))?$/.exec(sym);
     if (!m) return sym;
-    const r = spell(rootOf(m[1]) + t, keyPc);
-    const rest = m[2].replace(/b(\d)/g, '♭$1').replace(/#(\d)/g, '♯$1');
-    return r + rest + (m[3] ? '/' + spell(rootOf(m[3]) + t, keyPc) : '');
+    const r = named(rootOf(m[1]) + t, sharp), rest = m[2].replace(/b(\d)/g, '♭$1').replace(/#(\d)/g, '♯$1');
+    return r + rest + (m[3] ? '/' + tone(r, rootOf(m[3]) - rootOf(m[1])) : '');
+  }
+  const transposeChord = (sym, t, keyPc) => moveChord(sym, t, SHARP_KEYS.has(mod(keyPc, 12)));
+  // a whole line of chords [symbol, beat, beats, ...] in one key: moved and spelled
+  function moveLine(chords, t, keyPc) {
+    const sh = sharps(chords.map((c) => [moveChord(c[0], t, false), keyPc]));
+    return chords.map((c, i) => [moveChord(c[0], t, sh[i])].concat(c.slice(1)));
   }
   const CT = { maj: [0, 4, 7, 11, 9], min: [0, 3, 7, 10, 9], dom: [0, 4, 7, 10], sus: [0, 5, 7, 10], hd: [0, 3, 6, 10], dim: [0, 3, 6, 9] };
   const GUIDE = { maj: [4, 11], min: [3, 10], dom: [4, 10], sus: [5, 10], hd: [3, 10], dim: [3, 9] };
@@ -109,6 +156,31 @@
     return out.reverse();
   }
 
+  // Fingering of a take: the hand follows the line. It stays while the notes are in reach, moves with them a fret or two at
+  // a time, best in a rest, on a long note or at a chord change, and drifts back to the middle of the neck (frets 5 to 9).
+  function flow(notes, chords) {
+    if (!notes.length) return [];
+    const hist = [];
+    notes.forEach(([m, beat], i) => {
+      const cur = [], prev = hist[i - 1], b = i ? notes[i - 1] : null;
+      const easy = b && (beat - b[1] >= 0.9 || (chords || []).some((c) => c[1] > b[1] + 1e-6 && c[1] <= beat + 1e-6));
+      const leap = b && Math.abs(m - b[0]) > 7;                 // a wide leap in the line itself: the hand may go along
+      for (let p = 1; p <= 18; p++) for (let s = 0; s < 6; s++) {
+        const f = m - OPEN[s]; if (!((f >= p && f <= p + 4) || (f === 0 && p === 1)) || f > 22) continue;
+        const own = 0.12 * Math.abs(p - 5) + 0.03 * Math.pow(Math.max(0, Math.abs(p - 5) - 3), 2) + (f === p + 4 ? 0.12 : 0) + (f === 0 ? 1.5 : 0);
+        if (!i) { cur.push({ p, s, f, c: own, from: null }); continue; }
+        let best = null, bc = Infinity;
+        prev.forEach((q) => { const d = Math.abs(p - q.p), c = q.c + (leap ? Math.min(0.7 * d + 0.4 * d * d, 2 + 0.5 * d) : (0.7 * d + 0.4 * d * d) * (easy ? 0.5 : 1)) + 0.12 * Math.max(0, Math.abs(s - q.s) - 1) + (s === q.s && Math.abs(f - q.f) > 4 ? 0.6 : 0); if (c < bc) { bc = c; best = q; } });
+        cur.push({ p, s, f, c: bc + own, from: best });
+      }
+      hist.push(cur);
+    });
+    let q = hist[hist.length - 1].reduce((x, y) => (y.c < x.c ? y : x)); const out = [];
+    for (; q; q = q.from) out.push([q.s + 1, q.f, q.p]);
+    return out.reverse();
+  }
+
+  const lickKey = (l) => { const pc = rootOf(l.key), minor = l.structure === 'ii-V-i'; return spell(pc, minor ? minorKey(pc) : pc) + (minor ? 'm' : ''); };
   // the lick's own shape, in its original key; a line that goes above fret 15 drops an octave
   function shape(lick) {
     if (!lick.shape) {
@@ -129,7 +201,7 @@
     // slide the short way, else the long way round; only a shape that fits neither way is fingered again
     const fits = (max) => [t, t > 0 ? t - 12 : t + 12].find((x) => lo + x >= 1 && hi + x <= max);
     const slide = t === 0 ? 0 : fits(TOP) !== undefined ? fits(TOP) : fits(REACH);
-    const chords = lick.chords.map((c) => [transposeChord(c[0], t, keyPc), c[1], c[2], c[3] ? 1 : 0]);   // c[3]: lead-in chord before the structure
+    const chords = moveLine(lick.chords, t, lick.structure === 'ii-V-i' ? minorKey(keyPc) : keyPc).map((c) => [c[0], c[1], c[2], c[3] ? 1 : 0]);   // c[3]: lead-in chord before the structure
     let move = base.o + (slide === undefined ? t : slide), gtr = null;
     if (slide === undefined) {
       const ps = lick.notes.map((n) => n[0] + move);
@@ -161,7 +233,7 @@
       if (!allP) allP = Data.masters().then(async (d) => {
         let mine = [];
         try { mine = (await JBStore.entries('licks')).map(([, v]) => v).filter((v) => v.notes.length >= 3).sort((a, b) => b.created - a.created); } catch (e) {}
-        mine = mine.map((v) => { const l = JBAnalyse.lick(v); l.clarity = 1; l.keyName = FLAT[rootOf(l.key)]; return l; });
+        mine = mine.map((v) => { const l = JBAnalyse.lick(v); l.clarity = 1; l.keyName = lickKey(l); return l; });
         if (!mine.length) return d;
         const all = Object.assign({}, d, { licks: mine.concat(d.licks), byId: Object.assign({}, d.byId) });
         mine.forEach((l) => { all.byId[l.id] = l; });
@@ -182,7 +254,7 @@
         });
         const band = (l) => Math.round(l.clarity * 10);   // steps of 10%, then easier and slower first
         d.licks.sort((a, b) => STRUCT_ORDER.indexOf(a.structure) - STRUCT_ORDER.indexOf(b.structure) || band(b) - band(a) || lv[a.level] - lv[b.level] || a.tempo - b.tempo);
-        d.byId = {}; d.licks.forEach((l) => { d.byId[l.id] = l; l.keyName = FLAT[rootOf(l.key)]; });
+        d.byId = {}; d.licks.forEach((l) => { d.byId[l.id] = l; l.keyName = lickKey(l); });
         return d;
       });
       return licksP;
@@ -198,7 +270,7 @@
     },
     tunesChanged() { tunesP = null; },
     FAMILIES, STRUCTURES, STRUCT_ORDER, INSTR, LEVEL_DOTS, FLAT, SHARP, CT, GUIDE,
-    rootOf, quality, symbol, spell, transposeChord, degree, finger, shape, view, devices, title, mod,
+    rootOf, quality, symbol, spell, minorKey, tone, sharps, moveChord, moveLine, transposeChord, degree, finger, flow, shape, view, devices, title, mod,
     pretty: (s) => String(s).replace(/b(\d)/g, '♭$1').replace(/#(\d)/g, '♯$1')
   };
   window.JBData = Data;

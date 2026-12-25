@@ -117,7 +117,7 @@
     const me = st, btn = $('#tuListen'); btn.textContent = 'Starting…';
     try {
       await JBInput.start($('#tuWave'), $('#tuIn'), $('#tuLevel'));
-      if (st !== me || !JBInput.on) { if (st === me) btn.textContent = 'Listen'; return; }
+      if (st !== me || !JBInput.ready) { if (st === me) btn.textContent = 'Listen'; return; }
       const L = listener(JBAudio.ctx().sampleRate);
       const tap = await JBInput.tap((x) => L.push(x));
       if (st !== me) { tap.stop(); return; }
@@ -135,9 +135,11 @@
       }, 60);
     } catch (e) { if (st === me) { $('#tuIn').textContent = 'No input: ' + e.message; stop(); } }
   }
+  function idle() { if (st) { clearInterval(st.timer); if (st.tap) st.tap.stop(); st.tap = null; } }
+  // the input was taken away: listen again once it is back
+  function lost() { const me = st; idle(); const wait = setInterval(() => { if (st !== me) clearInterval(wait); else if (!JBInput.waiting) { clearInterval(wait); if (JBInput.ready) listen(); else if ($('#tuListen')) { $('#tuListen').textContent = 'Listen'; quiet(); } } }, 400); }
   function stop() {
-    if (st) { clearInterval(st.timer); if (st.tap) st.tap.stop(); st.tap = null; }
-    JBInput.stop();
+    idle(); JBInput.stop();
     const b = $('#tuListen'); if (b) { b.textContent = 'Listen'; if (!/^No input/.test($('#tuIn').textContent)) $('#tuIn').textContent = 'Off'; $('#tuLevel').textContent = '— dB'; quiet(); }
   }
   function tone() {
@@ -148,8 +150,8 @@
   }
 
   async function mount() {
-    const me = st = { ref: 440, tuning: 'std', lock: null, last: null, timer: 0, tap: null, monitor: JBInput.monitor };
-    JBInput.monitor = false;                // a held string would sound like feedback, and tuning needs no headphone sound
+    const me = st = { ref: 440, tuning: 'std', lock: null, last: null, timer: 0, tap: null, monitor: JBInput.monitor, was: JBInput.on };
+    JBInput.setMonitor(false);                // a held string would sound like feedback, and tuning needs no headphone sound
     try { const s = await JBStore.get('settings', 'tuner'); if (s && TUNINGS[s.tuning]) { me.ref = s.ref; me.tuning = s.tuning; } } catch (e) {}
     if (st !== me) return;
     drawKeys();
@@ -159,12 +161,13 @@
       else if (b.dataset.ref) { st.ref = Math.max(432, Math.min(446, st.ref + +b.dataset.ref)); save(); drawKeys(); }
       else if (b.dataset.tuning) { st.tuning = b.dataset.tuning; st.lock = null; st.last = null; save(); drawKeys(); quiet(); }
       else if (b.id === 'tuTone') tone();
-      else if (b.id === 'tuListen') { if (JBInput.on) stop(); else listen(); }
+      else if (b.id === 'tuListen') { if (st.tap || JBInput.on) stop(); else listen(); }
     });
-    JBInput.onFeedback = null;
+    JBInput.onFeedback = null; JBInput.onLost = lost;
     listen();
   }
-  function leave() { if (!st) return; stop(); JBInput.monitor = st.monitor; st = null; }
+  // the guitar stays connected; only the iPad's own microphone, opened just for tuning, is closed again
+  function leave() { if (!st) return; idle(); JBInput.onLost = null; if (JBInput.builtin && !st.was) JBInput.stop(); JBInput.detach(); JBInput.setMonitor(st.monitor); st = null; }
 
   window.JBTuner = { listener, render, mount, leave };
 })();

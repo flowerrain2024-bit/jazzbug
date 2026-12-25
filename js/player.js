@@ -424,12 +424,16 @@
       Player.tracks[name] = on;
       if (Player.gains[name]) Player.gains[name].gain.setTargetAtTime(on ? Player.level(name) : 0, Audio.ctx().currentTime, 0.02);
     },
-    // slider 0..1 -> gain: squared so the bottom of the slider is fine control, times a per-instrument trim
-    vol: { guitar: 0.5, piano: 0.55, bass: 0.5, drums: 0.5 },
-    trim: { guitar: 0.45, piano: 1.4, bass: 0.85, drums: 1 },
-    level(name) { const v = Player.vol[name]; return v * v * Player.trim[name]; },
+    // volume 0..10, 3 dB a step (0 is silent), times a per-instrument trim that makes the four equally loud at the same number
+    vol: { guitar: 5, piano: 5, bass: 5, drums: 5 },
+    trim: { guitar: 0.45, piano: 1.7, bass: 0.85, drums: 1 },
+    level(name) { const v = Player.vol[name]; return v ? 0.125 * Math.pow(10, (v - 5) * 3 / 20) * Player.trim[name] : 0; },
+    stepper: (name) => `<div class="vol" role="group" aria-label="${name} volume"><button data-vstep="-1" data-vof="${name}" aria-label="${name} softer">−</button><b data-vnow="${name}">${Player.vol[name]}</b><button data-vstep="1" data-vof="${name}" aria-label="${name} louder">+</button></div>`,
+    async loadMix() { try { const m = await JBStore.get('settings', 'mix3'); if (m) Object.assign(Player.vol, m); } catch (e) {} },
     setVol(name, v) {
-      Player.vol[name] = v;
+      Player.vol[name] = v = Math.max(0, Math.min(10, Math.round(v)));
+      document.querySelectorAll(`[data-vnow="${name}"]`).forEach((b) => { b.textContent = v; });
+      JBStore.put('settings', 'mix3', Player.vol).catch(() => {});
       if (Player.gains[name] && Player.tracks[name]) Player.gains[name].gain.setTargetAtTime(Player.level(name), Audio.ctx().currentTime, 0.02);
     },
     // start loading the samples early (on page open) so Play starts at once
@@ -437,6 +441,7 @@
     // view: {notes, chords}; opts: {tempo, loop, countIn, feel, bpb, style, startB, endB, head, marks, intro, ending,
     //        passes: [{notes, head, piano}] = a set list, one entry per time through, then the ending,
     //        ask: {at: [beats of the form], notes(pass, beat)} = called just before each of these beats, returns what the guitar plays from there,
+    //        lead: beats at the start where the band only counts (the count-in bar of a take, with what you played in it),
     //        tape: {buffer, at, gain} = a recording, `at` = where beat 0 is in it, in seconds}
     // clock: once the band is running, {t0: audio time of the first beat, spb, L, swing, end}
     play(v, opts) {
@@ -449,7 +454,7 @@
       (async () => {
         let a = ac, S = await sounds(a);
         if (Player._token !== token) return;
-        if (!(await moving(a)) && Player._token === token && !(window.JBInput && JBInput.on)) { a = await Audio.reset(); S = await sounds(a); }
+        if (!(await moving(a)) && Player._token === token) { if (window.JBInput && JBInput.on) { await JBInput.restart(true); a = Audio.ctx(); } else a = await Audio.reset(); S = await sounds(a); }
         if (Player._token === token) start(a, v, opts, S);
       })();
     },
@@ -479,13 +484,13 @@
     const startB = Math.floor(first / bpb) * bpb;
     const endN = opts.endB != null ? opts.endB : Math.max(...v.notes.map((n) => n[1] + n[2]), ...v.chords.map((c) => c[1] + c[2]));
     const endB = Math.max(startB + bpb, Math.ceil((endN - 0.05) / bpb) * bpb);
-    const L = endB - startB;
+    const L = endB - startB, lead = opts.lead || 0, bandB = startB + lead;
     const style = styleOf(opts), Y = STYLES[style];
     const sw = Y.swing ? (style === 'ballad' ? 0.67 : swingRatio(opts.tempo)) : 0.5;
     const warp = (p) => { const b = Math.floor(p), f = p - b; return b + (f < 0.5 ? f * sw / 0.5 : sw + (f - 0.5) * (1 - sw) / 0.5); };
     const chords = v.chords.slice().sort((a, b) => a[1] - b[1]);
-    if (chords[0][1] > startB) chords[0] = [chords[0][0], startB, chords[0][2] + chords[0][1] - startB];
-    const P = { chords, startB, endB, bpb, style, tempo: opts.tempo, head: !!opts.head, marks: opts.marks, seed: 12345 + Math.floor(Math.random() * 1e6) };
+    if (chords[0][1] > bandB) chords[0] = [chords[0][0], bandB, chords[0][2] + chords[0][1] - bandB];
+    const P = { chords, startB: bandB, endB, bpb, style, tempo: opts.tempo, head: !!opts.head, marks: opts.marks, seed: 12345 + Math.floor(Math.random() * 1e6) };
     const gst = { bass: null, voice: null, skipDown: false };
     // transcribed notes: only a straight eighth upbeat is swung; triplets and sixteenths stay where they were written
     const gw = (p) => { const b = Math.floor(p + 1e-9), f = p - b; return Math.abs(f - 0.5) < 0.02 ? b + sw : p; };
@@ -495,6 +500,7 @@
     const SL = opts.passes || null;
     if (SL) P.heads = SL.map((p) => !!p.head);
     const passEvents = (n) => {
+      if (lead) { const ev = buildPass(P, n, gst).map((e) => Object.assign({}, e, { b: e.b + lead })); for (let i = 0; i < lead; i++) ev.push({ b: i, k: 'd', s: 'hatClosed', v: i % bpb ? 0.6 : 0.8 }); return ev.concat(guitar).sort((a, b) => a.b - b.b); }
       if (!SL) return buildPass(P, n, gst).concat(guitar).sort((a, b) => a.b - b.b);
       const ev = buildPass(P, n, gst);
       return (SL[n].piano === false ? ev.filter((e) => e.k !== 'p') : ev).concat(line(SL[n].notes || [])).sort((a, b) => a.b - b.b);
@@ -520,7 +526,7 @@
     };
 
     // count-in on the hi-hat, then (on a whole tune) an intro: the band plays the last 4 bars
-    const count = opts.countIn ? bpb : 0;
+    const count = opts.countIn && !lead ? bpb : 0;
     const introBars = opts.intro && L >= 8 * bpb ? 4 : 0;
     const introL = introBars * bpb;
     const t0 = ac.currentTime + 0.15 + (count + introL) * spb;
@@ -548,9 +554,9 @@
     const tape = (n) => {
       if (!opts.tape) return;
       const { buffer, at, gain } = opts.tape, wait = Math.max(0, -(at + startB * spb)), off = Math.max(0, at + startB * spb), len = L * spb - wait; if (len <= 0 || off >= buffer.duration) return;
-      const node = ac.createBufferSource(), g = ac.createGain(), t = t0 + n * L * spb + wait; node.buffer = buffer; node.connect(g).connect(G.guitar);
+      const node = ac.createBufferSource(), g = ac.createGain(), t = t0 + n * L * spb + wait; if (t >= cutoff - 0.01) return; node.buffer = buffer; node.connect(g).connect(G.guitar);
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain || 1, t + 0.008); g.gain.setValueAtTime(gain || 1, t + len - 0.01); g.gain.linearRampToValueAtTime(0, t + len);
-      node.start(t, off, len); tapes.push(node);
+      node.start(t, off, len); tapes.push({ node, g });
     };
     tape(0);
     const S2 = { loop: !!opts.loop || !!SL };
@@ -582,7 +588,7 @@
       raf = requestAnimationFrame(tick);
     };
     tick();
-    Player._stop = () => { clearInterval(timer); cancelAnimationFrame(raf); setTimeout(() => tapes.forEach((n) => { try { n.stop(); } catch (e) {} }), 200); try { master.gain.setTargetAtTime(0, ac.currentTime, 0.03); setTimeout(() => master.disconnect(), 400); } catch (e) {} };
+    Player._stop = () => { clearInterval(timer); cancelAnimationFrame(raf); setTimeout(() => tapes.forEach((x) => { try { x.node.stop(); } catch (e) {} }), 200); try { master.gain.setTargetAtTime(0, ac.currentTime, 0.03); setTimeout(() => master.disconnect(), 400); } catch (e) {} };
     Player._setLoop = (on) => { S2.loop = on; };
     Player._end = () => {
       const now = ac.currentTime;
@@ -594,6 +600,8 @@
     function finale(tEnd) {
       const now = ac.currentTime;
       cutoff = tEnd; Player.clock.end = tEnd;
+      // your recording ends with the band's last bar; only the last chord rings on
+      tapes.forEach((x) => { try { x.g.gain.setTargetAtTime(0, tEnd, 0.02); x.node.stop(tEnd + 0.15); } catch (e) {} });
       Player._end = null; Player.ending = true;
       const mine = Player._stop;   // only this run may be stopped when its last chord has rung out
       const sym = opts.ending || chords[0][0];
@@ -603,5 +611,6 @@
       setTimeout(() => { if (mine && Player._stop === mine) Player.stop(); }, (tEnd - now + 3.2) * 1000);
     }
   }
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-vstep]'); if (b) Player.setVol(b.dataset.vof, Player.vol[b.dataset.vof] + +b.dataset.vstep); });
   window.JBPlayer = Player;
 })();

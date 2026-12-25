@@ -162,15 +162,15 @@ window.JBStructures = (function () {
     if (s.mine) e.picks = e.picks.filter((p) => p.id === 'blues' || !touches(ev, p, s.i, s.j));
     e.gaps.push({ kind: s.id === 'static' && !s.mine ? 'static' : 'chords', from: ev[s.i].start, last: ev[s.j].start, sig: sigOf(ev, s.i, s.j), a: s.start, z: s.end });
   }
-  // a chord written on a beat of a bar; null takes the chord on that beat away
-  function setChord(t, e, bar, beat, sym) {
+  // a chord written on a beat of a bar (mark: your choice of sharp or flat, see tunes.js); null takes the chord on that beat away
+  function setChord(t, e, bar, beat, sym, mark) {
     const now = [], bpb = t.beatsPerBar; let p = 0;
-    barsOf(t, e)[bar].forEach(([s, d]) => { now.push([p, s]); p += d; });
+    barsOf(t, e)[bar].forEach(([s, d, m]) => { now.push([p, s, m]); p += d; });
     let list = now.filter(([b]) => Math.abs(b - beat) > EPS);
-    if (sym) list.push([beat, sym]);
+    if (sym) list.push([beat, sym, mark]);
     if (!list.length) return;
     list.sort((a, b) => a[0] - b[0]); list[0][0] = 0;
-    const next = list.map(([b, s], k) => [s, (k + 1 < list.length ? list[k + 1][0] : bpb) - b]);
+    const next = list.map(([b, s, m], k) => [s, (k + 1 < list.length ? list[k + 1][0] : bpb) - b].concat(m ? [m] : []));
     if (JSON.stringify(next) === JSON.stringify(t.bars[bar])) delete e.bars[bar]; else e.bars[bar] = next;
   }
   // picks that lost their chords and gaps that opened again are forgotten; returns the lost picks
