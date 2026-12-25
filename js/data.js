@@ -74,6 +74,9 @@
       if (n && [2, 4, 9, 11].includes(n.pc) && to !== 11 && !flatRun(i) && ((minor && (pc === 6 || pc === 1)) || (dom && pc === 6 && around !== 1 && around !== 6))) r = true;
       if (minor && pc === 6 && to === 1) r = true;
       if (r && black && q !== 'dim' && flatRun(i)) r = false;
+      // the I7 of a blues is named like the key, unless a ii or V leads into it (C♯m7 F♯7 B)
+      let j = i - 1; while (j >= 0 && L[j].pc === pc) j--;
+      if (black && dom && pc === mod(around, 12) && !(j >= 0 && mod(pc - L[j].pc, 12) === 5)) r = SHARP_KEYS.has(pc);
       out[i] = r;
     }
     for (let i = 1; i < L.length; i++) if (L[i].pc === L[i - 1].pc && L[i].q === L[i - 1].q) out[i] = out[i - 1];   // the same chord again keeps its name
