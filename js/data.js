@@ -94,9 +94,21 @@
   }
   const transposeChord = (sym, t, keyPc) => moveChord(sym, t, SHARP_KEYS.has(mod(keyPc, 12)));
   // a whole line of chords [symbol, beat, beats, ...] in one key: moved and spelled
+  // A bass note that stays while the chords move keeps one name (E♭m7 F7/E♭ Emaj7/E♭ E♭maj7): that of a chord standing on
+  // its own root, the last one before if there is one, else that of the first chord.
+  function holdBass(names) {
+    const low = names.map((s) => { const m = /\/([A-G][♭♯]?)$/.exec(s); return m ? { s: m[1], slash: true } : { s: /^[A-G][♭♯]?/.exec(s)[0] }; }), out = names.slice();
+    for (let a = 0, z; a < low.length; a = z) {
+      for (z = a + 1; z < low.length && rootOf(low[z].s) === rootOf(low[a].s); z++);
+      let name = (low.slice(a, z).find((x) => !x.slash) || low[a]).s;
+      for (let i = a; i < z; i++) { if (!low[i].slash) name = low[i].s; else out[i] = names[i].slice(0, -low[i].s.length) + name; }
+    }
+    return out;
+  }
   function moveLine(chords, t, keyPc) {
     const sh = sharps(chords.map((c) => [moveChord(c[0], t, false), keyPc]));
-    return chords.map((c, i) => [moveChord(c[0], t, sh[i])].concat(c.slice(1)));
+    const names = holdBass(chords.map((c, i) => moveChord(c[0], t, sh[i])));
+    return chords.map((c, i) => [names[i]].concat(c.slice(1)));
   }
   const CT = { maj: [0, 4, 7, 11, 9], min: [0, 3, 7, 10, 9], dom: [0, 4, 7, 10], sus: [0, 5, 7, 10], hd: [0, 3, 6, 10], dim: [0, 3, 6, 9] };
   const GUIDE = { maj: [4, 11], min: [3, 10], dom: [4, 10], sus: [5, 10], hd: [3, 10], dim: [3, 9] };
@@ -270,7 +282,7 @@
     },
     tunesChanged() { tunesP = null; },
     FAMILIES, STRUCTURES, STRUCT_ORDER, INSTR, LEVEL_DOTS, FLAT, SHARP, CT, GUIDE,
-    rootOf, quality, symbol, spell, minorKey, tone, sharps, moveChord, moveLine, transposeChord, degree, finger, flow, shape, view, devices, title, mod,
+    rootOf, quality, symbol, spell, minorKey, tone, sharps, moveChord, holdBass, moveLine, transposeChord, degree, finger, flow, shape, view, devices, title, mod,
     pretty: (s) => String(s).replace(/b(\d)/g, '♭$1').replace(/#(\d)/g, '♯$1')
   };
   window.JBData = Data;

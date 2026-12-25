@@ -74,7 +74,8 @@
     };
     t.bars.forEach((bar, i) => { let b = i * bpb; bar.forEach(([s, d]) => { const on = (x) => x.start <= b + 0.01 && b + 0.01 < x.end, g = plain.find(on) || whole.find(on); line.push([D.moveChord(s, sh, false), g ? keyOf(g) : around, around]); b += d; }); });
     const up = D.sharps(line); let k = 0;
-    return t.bars.map((bar) => bar.map(([s, , mark]) => { const own = mark && +mark.slice(1) === home, x = own ? mark[0] === '#' : up[k]; k++; return D.moveChord(s, sh, x); }));
+    const names = D.holdBass([].concat(...t.bars).map(([s, , mark], i) => D.moveChord(s, sh, mark && +mark.slice(1) === home ? mark[0] === '#' : up[i])));
+    return t.bars.map((bar) => bar.map(() => names[k++]));
   }
 
   // which structure segment owns a bar (the one covering most of it)
@@ -890,7 +891,7 @@
       <div class="ed-beats" role="group" aria-label="Beat">${beats.map((b, i) => { const at = cells.find((y) => Math.abs(y.beat - b) < 1e-6); return `<button class="ed-beat ${Math.abs(b - c.beat) < 1e-6 ? 'on' : ''}" data-edbeat="${b}" aria-label="Beat ${Math.floor(b) + 1}${at ? ': ' + esc(show(at)) : ', empty'}"><small>${bpb === 5 ? ['1', '3½'][i] : b + 1}</small><b>${at ? esc(show(at)) : '+'}</b></button>`; }).join('')}</div>
       <div class="ed-roots" role="group" aria-label="Root">${order.map((pc) => `<button class="ed-k ${x && x.r === pc ? 'on' : ''}" data-edroot="${pc}">${spell(pc)}${black && x.r === pc ? '<i aria-hidden="true">⇄</i>' : ''}</button>`).join('')}</div>${black ? `<p class="small dim ed-hint">Tap ${rootName} again to write it as ${other(rootName)}.</p>` : ''}
       ${QUAL.map(([n, l], gi) => { const extra = x && !QUAL.some((g) => g[1].includes(x.q)) && ['maj', 'min', 'dom', 'hd'].indexOf({ sus: 'dom', dim: 'hd' }[D.quality(cur.sym)] || D.quality(cur.sym)) === gi ? [x.q] : []; return `<div class="ed-q"><span class="label">${n}</span><div>${l.concat(extra).map((q) => `<button class="ed-k ${x && x.q === q ? 'on' : ''}" data-edq="${esc(q)}">${esc(qText(q))}</button>`).join('')}</div></div>`; }).join('')}
-      <div class="row" style="gap: 8px; justify-content: space-between"><label class="label ed-bass">Bass <select id="edBass" ${x ? '' : 'disabled'}><option value="">root</option>${order.map((pc) => `<option value="${pc}" ${x && x.b === pc ? 'selected' : ''}>${x ? D.tone(rootName, pc - x.r) : spell(pc)}</option>`).join('')}</select></label>
+      <div class="row" style="gap: 8px; justify-content: space-between"><label class="label ed-bass">Bass <select id="edBass" ${x ? '' : 'disabled'}><option value="">root</option>${order.map((pc) => `<option value="${pc}" ${x && x.b === pc ? 'selected' : ''}>${x && x.b === pc ? names()[c.bar][cur.k].split('/').pop() : x ? D.tone(rootName, pc - x.r) : spell(pc)}</option>`).join('')}</select></label>
       <button class="key-btn small" data-ed="nochord" ${cur && cells.length > 1 ? '' : 'disabled'}>Remove chord</button></div>`;
   }
   function fitPanel() {
